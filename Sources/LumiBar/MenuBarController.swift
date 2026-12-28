@@ -147,9 +147,12 @@ final class MenuBarController: NSObject {
     // MARK: - Private Setup
 
     private func configureStatusItems() {
+        // Keep autosaveName only on mainControlItem; dividers must not persist Preferred Position
+        // because expanding their length to 10000 causes macOS to invert saved ordering on relaunch.
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
+        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
         mainControlItem.autosaveName = "com.pikecode.LumiBar.main"
-        hiddenDividerItem.autosaveName = "com.pikecode.LumiBar.hiddenDivider"
-        alwaysHiddenDividerItem.autosaveName = "com.pikecode.LumiBar.alwaysHiddenDivider"
 
         if let button = mainControlItem.button {
             button.target = self
@@ -163,16 +166,16 @@ final class MenuBarController: NSObject {
     }
 
     private func ensureMainControlIsRightmost() {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
+        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
+
         guard let mainX = mainControlItem.button?.window?.frame.minX,
               let hiddenX = hiddenDividerItem.button?.window?.frame.minX else {
             return
         }
-        if mainX < hiddenX {
-            // Reset any inverted saved positions from an earlier session so mainControlItem stays visible on the right.
-            let defaults = UserDefaults.standard
+        if mainX < hiddenX || mainX < 0 {
             defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.main")
-            defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
-            defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
         }
     }
 
