@@ -15,7 +15,9 @@ A free, open-source (MIT), 100% offline native macOS menu bar icon manager and n
   - Switches smoothly to inline expansion on external monitors, or toggle modes anytime from the menu bar right-click menu.
   - Instant click-outside dismissal plus optional 0.3s hover-menu-bar auto-expand.
 - **Raycast-Style Global Search (`⌥⇧B`)**:
-  - Keyboard-first fuzzy search palette matching app names, titles, bundle IDs, and initials—press Return to trigger any hidden item's menu.
+  - Keyboard- and mouse-first frosted-glass search palette matching app names, titles, bundle IDs, and initials—featuring accent selection pills, single-click or Return triggering, keycap hints, live result counts, and empty states.
+- **Polished Menu Bar Context Menu**:
+  - Compact brand & live status header, uniform SF Symbols, native right-aligned shortcuts, and inline Display Mode & Icon Spacing submenus for instant switching.
 - **One-Click Menu Bar Spacing Compression**:
   - Switch between `Default`, `Compact (6pt)`, and `Ultra-Compact (2pt)` via global `NSStatusItemSpacing` & `NSStatusItemSelectionPadding`, freeing room for 4–5 extra icons on notched MacBooks.
 - **Ultra-Lightweight & Progressive Permissions**:
