@@ -162,11 +162,97 @@ private func runShortcutAndVersionTests() {
     )
 }
 
+private func runLayoutEngineTests() {
+    let fullPerms = PermissionSnapshot(accessibilityGranted: true, screenRecordingGranted: true)
+    let noPerms = PermissionSnapshot(accessibilityGranted: false, screenRecordingGranted: false)
+
+    // 1. Initial state
+    let engine = BarLayoutEngine()
+    assertEqual(engine.state.phase, .collapsed, "Initial phase is collapsed")
+    assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Hidden divider starts collapsed")
+    assertEqual(engine.dividerWidths.alwaysHiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Always-hidden divider starts collapsed")
+
+    // 2. Auto mode on notched screen with screen recording -> floating bar
+    engine.toggleExpand(hasNotch: true, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
+    assertEqual(engine.state.phase, .expandedFloatingBar, "Notched + auto + permission opens floating bar")
+    assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Floating bar keeps menu bar hidden divider collapsed")
+
+    // Toggle again collapses
+    engine.toggleExpand(hasNotch: true, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
+    assertEqual(engine.state.phase, .collapsed, "Second toggle collapses floating bar")
+
+    // 3. Graceful degradation when screen recording denied
+    engine.toggleExpand(hasNotch: true, permissions: noPerms, settings: BarSettings(displayMode: .auto))
+    assertEqual(engine.state.phase, .expandedInline, "Without screen recording, notched auto degrades to inline")
+    assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.expandedDividerLength, "Inline expansion shrinks hidden divider")
+
+    // 4. Unnotched screen with auto -> inline
+    engine.collapse()
+    engine.toggleExpand(hasNotch: false, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
+    assertEqual(engine.state.phase, .expandedInline, "Unnotched + auto expands inline")
+
+    // 5. Explicit floatingBar mode on unnotched screen
+    engine.collapse()
+    engine.toggleExpand(hasNotch: false, permissions: fullPerms, settings: BarSettings(displayMode: .floatingBar))
+    assertEqual(engine.state.phase, .expandedFloatingBar, "Explicit floatingBar mode works on unnotched screen")
+
+    // 6. Always-hidden toggle
+    engine.collapse()
+    engine.toggleAlwaysHidden()
+    assertEqual(engine.state.phase, .expandedAlwaysHidden, "toggleAlwaysHidden enters expandedAlwaysHidden")
+    assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.expandedDividerLength, "Always-hidden also expands hidden divider")
+    assertEqual(engine.dividerWidths.alwaysHiddenDividerLength, BarLayoutEngine.expandedDividerLength, "Always-hidden shrinks alwaysHidden divider")
+    engine.toggleAlwaysHidden()
+    assertEqual(engine.state.phase, .collapsed, "Second toggleAlwaysHidden collapses")
+
+    // 7. Option key peek
+    var optSettings = BarSettings(showAlwaysHiddenWithOptionKey: true)
+    engine.optionKeyChanged(isPressed: true, settings: optSettings)
+    assertEqual(engine.state.phase, .expandedAlwaysHidden, "Option key press expands always-hidden")
+    engine.optionKeyChanged(isPressed: false, settings: optSettings)
+    assertEqual(engine.state.phase, .collapsed, "Option key release collapses back")
+
+    optSettings.showAlwaysHiddenWithOptionKey = false
+    engine.optionKeyChanged(isPressed: true, settings: optSettings)
+    assertEqual(engine.state.phase, .collapsed, "Option key ignored when disabled")
+
+    // 8. Auto-collapse timer and hover pause
+    let timerSettings = BarSettings(displayMode: .inline, autoCollapseDelay: .seconds5)
+    engine.toggleExpand(hasNotch: false, permissions: fullPerms, settings: timerSettings)
+    assertEqual(engine.state.phase, .expandedInline, "Expanded inline for timer test")
+    engine.tick(elapsed: 3.0, settings: timerSettings)
+    assertEqual(engine.state.phase, .expandedInline, "3s < 5s stays expanded")
+    engine.setHovering(true)
+    engine.tick(elapsed: 10.0, settings: timerSettings)
+    assertEqual(engine.state.phase, .expandedInline, "Hovering pauses auto-collapse")
+    engine.setHovering(false)
+    engine.tick(elapsed: 4.9, settings: timerSettings)
+    assertEqual(engine.state.phase, .expandedInline, "Unhover resets elapsed timer")
+    engine.tick(elapsed: 0.2, settings: timerSettings)
+    assertEqual(engine.state.phase, .collapsed, "Exceeding 5s after unhover collapses")
+
+    // 9. Manual auto-collapse never collapses on tick
+    let manualSettings = BarSettings(displayMode: .inline, autoCollapseDelay: .manual)
+    engine.toggleExpand(hasNotch: false, permissions: fullPerms, settings: manualSettings)
+    engine.tick(elapsed: 120.0, settings: manualSettings)
+    assertEqual(engine.state.phase, .expandedInline, "Manual delay does not auto-collapse")
+
+    // 10. Screen configuration change & permission revocation
+    engine.collapse()
+    engine.toggleExpand(hasNotch: true, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
+    assertEqual(engine.state.phase, .expandedFloatingBar, "Starts in floating bar")
+    engine.screenConfigurationChanged(hasNotch: false, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
+    assertEqual(engine.state.phase, .expandedInline, "Switching to unnotched screen in auto mode transitions to inline")
+    engine.screenConfigurationChanged(hasNotch: true, permissions: noPerms, settings: BarSettings(displayMode: .floatingBar))
+    assertEqual(engine.state.phase, .expandedInline, "Revoking screen recording degrades floating bar to inline")
+}
+
 runL10nTests()
 runBarModelAndMatcherTests()
 runSpacingConfigTests()
 runSettingsStoreTests()
 runShortcutAndVersionTests()
+runLayoutEngineTests()
 
 print("LumiBarSelfTest: \(passedCount) passed, \(failedCount) failed")
 if failedCount > 0 {
