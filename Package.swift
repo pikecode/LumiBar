@@ -30,6 +30,11 @@ let package = Package(
             name: "LumiBarSelfTest",
             dependencies: ["LumiBarCore"],
             path: "Tests/LumiBarTests"
+        ),
+        .testTarget(
+            name: "LumiBarAppTests",
+            dependencies: ["LumiBarCore", "LumiBar"],
+            path: "Tests/LumiBarAppTests"
         )
     ]
 )

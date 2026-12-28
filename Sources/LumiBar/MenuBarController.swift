@@ -122,6 +122,12 @@ final class MenuBarController: NSObject {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    func dividerPositionsOnScreen() -> (hiddenX: Double?, alwaysHiddenX: Double?) {
+        let hiddenX = hiddenDividerItem.button?.window.map { Double($0.frame.maxX) }
+        let alwaysX = alwaysHiddenDividerItem.button?.window.map { Double($0.frame.maxX) }
+        return (hiddenX, alwaysX)
+    }
+
     // MARK: - Private Setup
 
     private func configureStatusItems() {

@@ -8,6 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let permissionManager = PermissionManager()
     private let hotkeyManager = GlobalHotkeyManager()
     private let toast = FloatingHUDToast()
+    private let scanner = MenuBarItemScanner()
+    private let capturer = MenuBarIconCapturer()
+    private let clickForwarder = ClickForwarder()
+    private let floatingBarPanel = FloatingBarPanel()
 
     private var menuBarController: MenuBarController?
 
@@ -32,6 +36,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func wireCallbacks(controller: MenuBarController) {
+        controller.onPhaseChanged = { [weak self] phase in
+            self?.handlePhaseChange(phase)
+        }
+
+        floatingBarPanel.onHoverChanged = { [weak self] hovering in
+            self?.menuBarController?.setHovering(hovering)
+        }
+
+        floatingBarPanel.onItemClicked = { [weak self] item in
+            guard let self, let controller = self.menuBarController else { return }
+            controller.collapse()
+            self.clickForwarder.triggerItem(
+                item,
+                temporarilyReveal: { section in
+                    controller.temporarilyReveal(section: section)
+                },
+                restoreDividers: {
+                    controller.syncDividerWidths()
+                }
+            )
+        }
+
         controller.onOpenSearchRequested = { [weak self] in
             guard let self else { return }
             let lang = self.settingsStore.load().language
@@ -71,6 +97,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 language: lang
             )
             self.toast.show(message: msg)
+        }
+    }
+
+    private func handlePhaseChange(_ phase: BarPhase) {
+        if phase == .expandedFloatingBar {
+            presentFloatingBar()
+        } else {
+            floatingBarPanel.hideBar()
+        }
+    }
+
+    private func presentFloatingBar() {
+        guard let controller = menuBarController else { return }
+        let dividers = controller.dividerPositionsOnScreen()
+        let allItems = scanner.scanItems(
+            hiddenDividerX: dividers.hiddenX,
+            alwaysHiddenDividerX: dividers.alwaysHiddenX
+        )
+        let hiddenItems = allItems.filter { $0.section == .hidden }
+        let screen = controller.activeScreen()
+        let anchorRect = controller.mainControlButtonFrameOnScreen()
+        let language = settingsStore.load().language
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let icons = await self.capturer.captureIcons(for: hiddenItems)
+            guard self.engine.state.phase == .expandedFloatingBar else { return }
+            self.floatingBarPanel.show(
+                items: hiddenItems,
+                icons: icons,
+                screen: screen,
+                anchorRect: anchorRect,
+                language: language
+            )
         }
     }
 
