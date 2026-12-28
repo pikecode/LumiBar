@@ -36,14 +36,21 @@ final class MenuBarController: NSObject {
 
         let statusBar = NSStatusBar.system
         self.mainControlItem = statusBar.statusItem(withLength: NSStatusItem.variableLength)
-        self.hiddenDividerItem = statusBar.statusItem(withLength: CGFloat(BarLayoutEngine.collapsedDividerLength))
-        self.alwaysHiddenDividerItem = statusBar.statusItem(withLength: CGFloat(BarLayoutEngine.collapsedDividerLength))
+        self.hiddenDividerItem = statusBar.statusItem(withLength: CGFloat(BarLayoutEngine.expandedDividerLength))
+        self.alwaysHiddenDividerItem = statusBar.statusItem(withLength: CGFloat(BarLayoutEngine.expandedDividerLength))
 
         super.init()
 
         configureStatusItems()
         installMonitors()
-        applyCurrentEngineState()
+        updateMainIcon()
+
+        // Allow macOS to lay out the three items right-to-left before collapsing dividers,
+        // so mainControlItem is guaranteed to remain visible on the right.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.ensureMainControlIsRightmost()
+            self?.applyCurrentEngineState()
+        }
     }
 
     deinit {
@@ -144,6 +151,20 @@ final class MenuBarController: NSObject {
 
         configureDividerButton(hiddenDividerItem.button, symbol: "|", tooltip: "LumiBar Hidden Divider (⌘-drag icons)")
         configureDividerButton(alwaysHiddenDividerItem.button, symbol: "•", tooltip: "LumiBar Always-Hidden Divider (⌘-drag icons)")
+    }
+
+    private func ensureMainControlIsRightmost() {
+        guard let mainX = mainControlItem.button?.window?.frame.minX,
+              let hiddenX = hiddenDividerItem.button?.window?.frame.minX else {
+            return
+        }
+        if mainX < hiddenX {
+            // Reset any inverted saved positions from an earlier session so mainControlItem stays visible on the right.
+            let defaults = UserDefaults.standard
+            defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.main")
+            defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
+            defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
+        }
     }
 
     private func configureDividerButton(_ button: NSStatusBarButton?, symbol: String, tooltip: String) {
