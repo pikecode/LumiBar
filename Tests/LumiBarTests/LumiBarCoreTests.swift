@@ -115,6 +115,37 @@ private func runBarModelAndMatcherTests() {
         section: .visible
     )
     assertEqual(genericTitleItem.displayName, "微信", "Generic Item-0 window title is stripped from displayName")
+    assertFalse(genericTitleItem.isSystemLocked, "Third-party item is not system-locked")
+
+    let bentoBox = BarItemDescriptor(
+        id: "5",
+        ownerName: "控制中心",
+        bundleIdentifier: "com.apple.controlcenter",
+        title: "BentoBox",
+        windowID: 105,
+        frameX: 1835,
+        frameY: 0,
+        frameWidth: 34,
+        frameHeight: 24,
+        section: .visible,
+        isSystemItem: true
+    )
+    let soundItem = BarItemDescriptor(
+        id: "6",
+        ownerName: "控制中心",
+        bundleIdentifier: "com.apple.controlcenter",
+        title: "Sound",
+        windowID: 106,
+        frameX: 1700,
+        frameY: 0,
+        frameWidth: 38,
+        frameHeight: 24,
+        section: .hidden,
+        isSystemItem: true
+    )
+    assertTrue(bentoBox.isSystemLocked, "Control Center BentoBox is system-locked")
+    assertEqual(bentoBox.displayName, "控制中心", "BentoBox displays clean Control Center name")
+    assertFalse(soundItem.isSystemLocked, "Control Center Sound sub-item remains movable")
 }
 
 private func runSpacingConfigTests() {

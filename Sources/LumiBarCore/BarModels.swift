@@ -111,9 +111,24 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         self.isSystemItem = isSystemItem
     }
 
+    /// True for macOS-locked rightmost items (Control Center `BentoBox` and `Clock`) that macOS forbids moving.
+    public var isSystemLocked: Bool {
+        guard bundleIdentifier == "com.apple.controlcenter" else { return false }
+        let rawTitle = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return rawTitle == "BentoBox" || rawTitle == "Clock"
+    }
+
     /// Human-friendly display label preferring ownerName, ignoring generic macOS "Item-N" window titles.
     public var displayName: String {
         let cleanedTitle = Self.meaningfulTitle(title)
+        if bundleIdentifier == "com.apple.controlcenter", let cleanedTitle {
+            if cleanedTitle == "BentoBox" {
+                return ownerName.isEmpty ? "Control Center" : ownerName
+            }
+            if cleanedTitle == "Clock" {
+                return ownerName.isEmpty ? "Clock" : "\(ownerName) — Clock"
+            }
+        }
         if !ownerName.isEmpty {
             if let cleanedTitle, cleanedTitle != ownerName {
                 return "\(ownerName) — \(cleanedTitle)"

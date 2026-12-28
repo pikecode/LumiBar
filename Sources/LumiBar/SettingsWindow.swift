@@ -189,10 +189,18 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     private func applyLayoutFilter() {
         let q = layoutSearchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base: [BarItemDescriptor]
         if q.isEmpty {
-            filteredItems = allDiscoveredItems
+            base = allDiscoveredItems
         } else {
-            filteredItems = BarItemMatcher.search(query: q, in: allDiscoveredItems).map(\.item)
+            base = BarItemMatcher.search(query: q, in: allDiscoveredItems).map(\.item)
+        }
+        // Keep movable items at the top and macOS system-locked items neatly at the bottom.
+        filteredItems = base.sorted { lhs, rhs in
+            if lhs.isSystemLocked != rhs.isSystemLocked {
+                return !lhs.isSystemLocked
+            }
+            return false
         }
         layoutTableView.reloadData()
         updateLayoutCountLabel()
@@ -1107,6 +1115,21 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         let lang = settingsStore.load().language
 
         if colID == "zone" {
+            let wrapper = NSView()
+            if item.isSystemLocked {
+                let lockPill = StatusPillView()
+                lockPill.configure(
+                    text: L10n.text(zh: "系统固定", en: "System Locked", language: lang),
+                    tint: .secondaryLabelColor
+                )
+                wrapper.addSubview(lockPill)
+                NSLayoutConstraint.activate([
+                    lockPill.centerYAnchor.constraint(equalTo: wrapper.centerYAnchor),
+                    lockPill.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -14)
+                ])
+                return wrapper
+            }
+
             let labels = [
                 L10n.text(zh: "常驻", en: "Visible", language: lang),
                 L10n.text(zh: "隐藏", en: "Hidden", language: lang),
@@ -1121,7 +1144,6 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             case .hidden: seg.selectedSegment = 1
             case .alwaysHidden: seg.selectedSegment = 2
             }
-            let wrapper = NSView()
             seg.translatesAutoresizingMaskIntoConstraints = false
             wrapper.addSubview(seg)
             NSLayoutConstraint.activate([
@@ -1159,9 +1181,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let stateLabel = NSTextField(labelWithString: sectionSubtitle(item.section, lang: lang))
+        let stateLabel = NSTextField(labelWithString: item.isSystemLocked
+            ? L10n.text(zh: "macOS 固定项（可在系统设置 → 控制中心调整）", en: "Locked by macOS (adjust in System Settings)", language: lang)
+            : sectionSubtitle(item.section, lang: lang))
         stateLabel.font = NSFont.systemFont(ofSize: 10.5)
-        stateLabel.textColor = sectionTint(item.section)
+        stateLabel.textColor = item.isSystemLocked ? .tertiaryLabelColor : sectionTint(item.section)
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let textStack = NSStackView(views: [titleLabel, stateLabel])
