@@ -226,16 +226,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if !self.permissionManager.isAccessibilityGranted() {
                     if !self.hasPromptedAccessibilityThisSession {
                         self.hasPromptedAccessibilityThisSession = true
-                        _ = self.permissionManager.requestAccessibilityPrompt()
+                        self.toast.show(
+                            message: L10n.text(
+                                zh: "已保存布局；如需自动移动顶部图标，请在「通用与权限」开启辅助功能",
+                                en: "Saved; grant Accessibility in General tab to auto-move menu bar icons",
+                                language: lang
+                            ),
+                            duration: 2.8
+                        )
                     }
-                    self.toast.show(
-                        message: L10n.text(
-                            zh: "请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 LumiBar，或按住 ⌘ 手动拖动",
-                            en: "Enable LumiBar in System Settings → Privacy → Accessibility, or ⌘-drag manually",
-                            language: lang
-                        ),
-                        duration: 2.8
-                    )
                     return
                 }
                 controller.expandInlineForEditing()
