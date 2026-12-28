@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuBarController: MenuBarController?
     private var settingsWindow: SettingsWindow?
+    private var hasPromptedAccessibilityThisSession = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if terminateIfDuplicateInstance() {
@@ -223,14 +224,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, let controller = self.menuBarController else { return }
                 let lang = self.settingsStore.load().language
                 if !self.permissionManager.isAccessibilityGranted() {
-                    _ = self.permissionManager.requestAccessibilityPrompt()
+                    if !self.hasPromptedAccessibilityThisSession {
+                        self.hasPromptedAccessibilityThisSession = true
+                        _ = self.permissionManager.requestAccessibilityPrompt()
+                    }
                     self.toast.show(
                         message: L10n.text(
-                            zh: "需要辅助功能权限才能自动移动图标，或请按住 ⌘ 手动拖动",
-                            en: "Grant Accessibility to auto-move icons, or ⌘-drag in the menu bar",
+                            zh: "请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 LumiBar，或按住 ⌘ 手动拖动",
+                            en: "Enable LumiBar in System Settings → Privacy → Accessibility, or ⌘-drag manually",
                             language: lang
                         ),
-                        duration: 2.5
+                        duration: 2.8
                     )
                     return
                 }
