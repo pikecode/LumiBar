@@ -67,15 +67,37 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 EOF
 
 echo "==> Signing $APP_BUNDLE..."
-SIGN_ID="${SIGN_IDENTITY:-}"
-if [[ -n "$SIGN_ID" ]]; then
-    if ! codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_BUNDLE" 2>/dev/null; then
-        echo "Warning: Developer ID signing failed (revoked or missing cert); falling back to ad-hoc signature."
-        codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_ID="${CODESIGN_IDENTITY:-${SIGN_IDENTITY:-}}"
+AUTO_SELECTED_IDENTITY=false
+if [[ -z "$SIGN_ID" ]]; then
+    AUTO_SELECTED_IDENTITY=true
+    IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    if [[ "${CI:-}" == "true" ]]; then
+        SIGN_ID="$(printf '%s\n' "$IDENTITIES" | awk -F'"' '/Developer ID Application/ {print $2; exit}' || true)"
+    else
+        for pattern in "Developer ID Application" "LumiBar Local Dev" "Apple Development"; do
+            SIGN_ID="$(printf '%s\n' "$IDENTITIES" | awk -F'"' -v pat="$pattern" '$0 ~ pat {print $2; exit}' || true)"
+            [[ -n "$SIGN_ID" ]] && break
+        done
+    fi
+fi
+
+if [[ -n "$SIGN_ID" && "$SIGN_ID" != "-" ]]; then
+    echo "==> Code signing with identity: $SIGN_ID"
+    codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_BUNDLE" 2>/dev/null \
+        || codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
+    if [[ "$AUTO_SELECTED_IDENTITY" == "true" ]]; then
+        ASSESS_OUT="$(spctl --assess --type execute --verbose=4 "$APP_BUNDLE" 2>&1 || true)"
+        if [[ "$ASSESS_OUT" == *"CSSMERR_TP_CERT_REVOKED"* || "$ASSESS_OUT" == *"CSSMERR_TP_CERT_EXPIRED"* ]]; then
+            echo "Warning: Auto-selected cert is revoked/expired; falling back to ad-hoc signature."
+            codesign --force --deep --sign - "$APP_BUNDLE"
+        fi
     fi
 else
+    echo "==> Ad-hoc code signing..."
     codesign --force --deep --sign - "$APP_BUNDLE"
 fi
+codesign -dr - "$APP_BUNDLE" 2>&1 || true
 
 echo "==> Packaging $DMG_PATH..."
 rm -f "$DMG_PATH" "${DMG_PATH}.sha256"

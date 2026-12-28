@@ -18,6 +18,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     let tabView = NSTabView()
     private var activationObserver: NSObjectProtocol?
+    private var permissionPollTimer: Timer?
 
     // Sidebar controls
     private let sidebarButtons: [SidebarNavButton]
@@ -125,9 +126,16 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     }
 
     deinit {
+        permissionPollTimer?.invalidate()
         if let activationObserver {
             NotificationCenter.default.removeObserver(activationObserver)
         }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = nil
+        super.orderOut(sender)
     }
 
     func present(selectingPane index: Int? = nil) {
@@ -136,8 +144,33 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         }
         reloadFromState()
         refreshDiscoveredItems()
+        startPermissionWatcherIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
+    }
+
+    private func startPermissionWatcherIfNeeded() {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = nil
+        let perms = permissionManager.currentSnapshot()
+        guard !perms.accessibilityGranted || !perms.screenRecordingGranted else { return }
+
+        permissionPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
+            guard let self, self.isVisible else {
+                timer.invalidate()
+                self?.permissionPollTimer = nil
+                return
+            }
+            let current = self.permissionManager.currentSnapshot()
+            let wasHidden = self.layoutBannerBox.isHidden
+            if current.accessibilityGranted != wasHidden {
+                self.reloadFromState()
+            }
+            if current.accessibilityGranted && current.screenRecordingGranted {
+                timer.invalidate()
+                self.permissionPollTimer = nil
+            }
+        }
     }
 
     func selectPane(_ index: Int) {
