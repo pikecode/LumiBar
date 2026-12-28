@@ -10,7 +10,10 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     private let searchField = NSTextField()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
-    private let footerHintLabel = NSTextField(labelWithString: "")
+    private let emptyStateView = NSView()
+    private let emptyStateLabel = NSTextField(labelWithString: "")
+    private let footerLeftStack = NSStackView()
+    private let footerCountLabel = NSTextField(labelWithString: "")
 
     private var allItems: [BarItemDescriptor] = []
     private var matches: [BarItemMatch] = []
@@ -22,7 +25,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 370),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 396),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -44,8 +47,12 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         visualEffect.layer?.cornerRadius = 16
         visualEffect.layer?.masksToBounds = true
         visualEffect.layer?.borderWidth = 0.75
-        visualEffect.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        visualEffect.layer?.borderColor = NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark ? NSColor.white.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.11)
+        }.cgColor
 
+        // Top search header
         let searchIcon = NSImageView()
         let iconConfig = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
         searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
@@ -56,59 +63,91 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         searchField.isBordered = false
         searchField.drawsBackground = false
         searchField.focusRingType = .none
-        searchField.font = NSFont.systemFont(ofSize: 17, weight: .regular)
+        searchField.font = NSFont.systemFont(ofSize: 16.5, weight: .regular)
         searchField.textColor = .labelColor
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
-        let escPill = NSTextField(labelWithString: "ESC")
-        escPill.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
-        escPill.textColor = .secondaryLabelColor
-        escPill.alignment = .center
-        escPill.wantsLayer = true
-        escPill.layer?.cornerRadius = 5
-        escPill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
-        escPill.translatesAutoresizingMaskIntoConstraints = false
+        let escCap = makeKeycap("ESC", minWidth: 36, height: 22)
 
         let topSeparator = NSBox()
         topSeparator.boxType = .separator
         topSeparator.translatesAutoresizingMaskIntoConstraints = false
 
+        // Results table (auto-resizing column so right pill never clips!)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("ItemColumn"))
-        column.width = 516
+        column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
         tableView.headerView = nil
+        tableView.style = .plain
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         tableView.backgroundColor = .clear
-        tableView.rowHeight = 42
+        tableView.rowHeight = 46
         tableView.intercellSpacing = NSSize(width: 0, height: 2)
         tableView.selectionHighlightStyle = .regular
-        tableView.style = .sourceList
         tableView.dataSource = self
         tableView.delegate = self
+        tableView.action = #selector(rowSingleClicked)
         tableView.doubleAction = #selector(confirmSelection)
         tableView.target = self
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
+        // Empty state
+        emptyStateView.translatesAutoresizingMaskIntoConstraints = false
+        emptyStateView.isHidden = true
+        let emptyIcon = NSImageView()
+        let emptyCfg = NSImage.SymbolConfiguration(pointSize: 24, weight: .light)
+        emptyIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            .withSymbolConfiguration(emptyCfg)
+        emptyIcon.contentTintColor = .tertiaryLabelColor
+        emptyIcon.translatesAutoresizingMaskIntoConstraints = false
+
+        emptyStateLabel.font = NSFont.systemFont(ofSize: 13)
+        emptyStateLabel.textColor = .secondaryLabelColor
+        emptyStateLabel.alignment = .center
+        emptyStateLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        emptyStateView.addSubview(emptyIcon)
+        emptyStateView.addSubview(emptyStateLabel)
+        NSLayoutConstraint.activate([
+            emptyIcon.centerXAnchor.constraint(equalTo: emptyStateView.centerXAnchor),
+            emptyIcon.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor, constant: -14),
+            emptyStateLabel.topAnchor.constraint(equalTo: emptyIcon.bottomAnchor, constant: 8),
+            emptyStateLabel.centerXAnchor.constraint(equalTo: emptyStateView.centerXAnchor)
+        ])
+
+        // Bottom footer
         let bottomSeparator = NSBox()
         bottomSeparator.boxType = .separator
         bottomSeparator.translatesAutoresizingMaskIntoConstraints = false
 
-        footerHintLabel.font = NSFont.systemFont(ofSize: 11)
-        footerHintLabel.textColor = .secondaryLabelColor
-        footerHintLabel.translatesAutoresizingMaskIntoConstraints = false
+        footerLeftStack.orientation = .horizontal
+        footerLeftStack.spacing = 6
+        footerLeftStack.alignment = .centerY
+        footerLeftStack.translatesAutoresizingMaskIntoConstraints = false
+
+        footerCountLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        footerCountLabel.textColor = .tertiaryLabelColor
+        footerCountLabel.alignment = .right
+        footerCountLabel.translatesAutoresizingMaskIntoConstraints = false
 
         visualEffect.addSubview(searchIcon)
         visualEffect.addSubview(searchField)
-        visualEffect.addSubview(escPill)
+        visualEffect.addSubview(escCap)
         visualEffect.addSubview(topSeparator)
         visualEffect.addSubview(scrollView)
+        visualEffect.addSubview(emptyStateView)
         visualEffect.addSubview(bottomSeparator)
-        visualEffect.addSubview(footerHintLabel)
+        visualEffect.addSubview(footerLeftStack)
+        visualEffect.addSubview(footerCountLabel)
 
         NSLayoutConstraint.activate([
             searchIcon.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 18),
@@ -118,29 +157,34 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
 
             searchField.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 10),
             searchField.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
-            searchField.trailingAnchor.constraint(equalTo: escPill.leadingAnchor, constant: -10),
+            searchField.trailingAnchor.constraint(equalTo: escCap.leadingAnchor, constant: -12),
 
-            escPill.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
-            escPill.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
-            escPill.widthAnchor.constraint(equalToConstant: 34),
-            escPill.heightAnchor.constraint(equalToConstant: 19),
+            escCap.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
+            escCap.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
 
-            topSeparator.topAnchor.constraint(equalTo: searchIcon.bottomAnchor, constant: 14),
+            topSeparator.topAnchor.constraint(equalTo: searchIcon.bottomAnchor, constant: 16),
             topSeparator.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
             topSeparator.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
 
-            scrollView.topAnchor.constraint(equalTo: topSeparator.bottomAnchor, constant: 6),
-            scrollView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 8),
-            scrollView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -8),
-            scrollView.bottomAnchor.constraint(equalTo: bottomSeparator.topAnchor, constant: -6),
+            scrollView.topAnchor.constraint(equalTo: topSeparator.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomSeparator.topAnchor),
+
+            emptyStateView.topAnchor.constraint(equalTo: topSeparator.bottomAnchor),
+            emptyStateView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
+            emptyStateView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+            emptyStateView.bottomAnchor.constraint(equalTo: bottomSeparator.topAnchor),
 
             bottomSeparator.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
             bottomSeparator.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
-            bottomSeparator.bottomAnchor.constraint(equalTo: footerHintLabel.topAnchor, constant: -8),
+            bottomSeparator.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -36),
 
-            footerHintLabel.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 16),
-            footerHintLabel.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
-            footerHintLabel.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -10)
+            footerLeftStack.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 16),
+            footerLeftStack.centerYAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -18),
+
+            footerCountLabel.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
+            footerCountLabel.centerYAnchor.constraint(equalTo: footerLeftStack.centerYAnchor)
         ])
 
         contentView = visualEffect
@@ -161,11 +205,13 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
             en: "Search menu bar items (name, initials, bundle ID)...",
             language: language
         )
-        footerHintLabel.stringValue = L10n.text(
-            zh: "↑ ↓ 选择项目   •   ↩ 触发图标菜单   •   ESC 关闭",
-            en: "↑ ↓ Navigate   •   ↩ Trigger Item Menu   •   ESC Close",
+        emptyStateLabel.stringValue = L10n.text(
+            zh: "没有匹配的菜单栏图标",
+            en: "No matching menu bar items",
             language: language
         )
+        rebuildFooterHints(language: language)
+
         searchField.stringValue = ""
         reloadMatches(query: "")
 
@@ -181,6 +227,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         alphaValue = 0
         makeKeyAndOrderFront(nil)
         makeFirstResponder(searchField)
+        tableView.sizeLastColumnToFit()
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.14
             animator().alphaValue = 1
@@ -192,15 +239,87 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         onClose?()
     }
 
+    private func rebuildFooterHints(language: AppLanguage) {
+        footerLeftStack.arrangedSubviews.forEach {
+            footerLeftStack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+
+        let navHint = makeHintPair(keys: ["↑", "↓"], text: L10n.text(zh: "选择", en: "Navigate", language: language))
+        let enterHint = makeHintPair(keys: ["↩"], text: L10n.text(zh: "打开菜单", en: "Trigger", language: language))
+        let escHint = makeHintPair(keys: ["ESC"], text: L10n.text(zh: "关闭", en: "Close", language: language))
+
+        footerLeftStack.addArrangedSubview(navHint)
+        footerLeftStack.addArrangedSubview(makeDotSeparator())
+        footerLeftStack.addArrangedSubview(enterHint)
+        footerLeftStack.addArrangedSubview(makeDotSeparator())
+        footerLeftStack.addArrangedSubview(escHint)
+    }
+
+    private func makeHintPair(keys: [String], text: String) -> NSStackView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 4
+        stack.alignment = .centerY
+        for k in keys {
+            stack.addArrangedSubview(makeKeycap(k, minWidth: k.count > 1 ? 28 : 18, height: 18))
+        }
+        let label = NSTextField(labelWithString: text)
+        label.font = NSFont.systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        stack.addArrangedSubview(label)
+        return stack
+    }
+
+    private func makeDotSeparator() -> NSTextField {
+        let dot = NSTextField(labelWithString: "·")
+        dot.font = NSFont.systemFont(ofSize: 12, weight: .bold)
+        dot.textColor = .tertiaryLabelColor
+        return dot
+    }
+
+    private func makeKeycap(_ text: String, minWidth: CGFloat, height: CGFloat) -> NSView {
+        let cap = NSView()
+        cap.wantsLayer = true
+        cap.layer?.cornerRadius = 5
+        cap.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.065).cgColor
+        cap.layer?.borderWidth = 0.5
+        cap.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+        cap.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField(labelWithString: text)
+        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cap.addSubview(label)
+
+        NSLayoutConstraint.activate([
+            cap.widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth),
+            cap.heightAnchor.constraint(equalToConstant: height),
+            label.leadingAnchor.constraint(equalTo: cap.leadingAnchor, constant: 5),
+            label.trailingAnchor.constraint(equalTo: cap.trailingAnchor, constant: -5),
+            label.centerYAnchor.constraint(equalTo: cap.centerYAnchor)
+        ])
+        return cap
+    }
+
     private func reloadMatches(query: String) {
         matches = BarItemMatcher.search(query: query, in: allItems)
         tableView.reloadData()
+        emptyStateView.isHidden = !matches.isEmpty
+        scrollView.isHidden = matches.isEmpty
+        footerCountLabel.stringValue = L10n.text(
+            zh: "\(matches.count) 项结果",
+            en: "\(matches.count) results",
+            language: language
+        )
         if !matches.isEmpty {
             tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         }
     }
 
-    // MARK: - Keyboard Handling
+    // MARK: - Keyboard & Click Handling
 
     override func cancelOperation(_ sender: Any?) {
         dismissPalette()
@@ -238,6 +357,14 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         tableView.scrollRowToVisible(next)
     }
 
+    @objc private func rowSingleClicked() {
+        let clicked = tableView.clickedRow
+        guard clicked >= 0, clicked < matches.count else { return }
+        let selected = matches[clicked].item
+        dismissPalette()
+        onSelectItem?(selected)
+    }
+
     @objc private func confirmSelection() {
         let row = tableView.selectedRow
         guard row >= 0, row < matches.count else { return }
@@ -252,6 +379,10 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         matches.count
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        SearchPaletteRowView()
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard row < matches.count else { return nil }
         let item = matches[row].item
@@ -260,30 +391,34 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
 
         let iconWell = NSView()
         iconWell.wantsLayer = true
-        iconWell.layer?.cornerRadius = 7
+        iconWell.layer?.cornerRadius = 8
         iconWell.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
         iconWell.translatesAutoresizingMaskIntoConstraints = false
 
         let iconView = NSImageView()
         iconView.imageScaling = .scaleProportionallyDown
         iconView.image = icons[item.id] ?? fallbackIcon(for: item)
+        if item.systemSymbolName != nil && icons[item.id] == nil {
+            iconView.contentTintColor = .controlAccentColor
+        }
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconWell.addSubview(iconView)
 
         let titleLabel = NSTextField(labelWithString: item.displayName)
         titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
+        titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let pill = NSView()
         pill.wantsLayer = true
-        pill.layer?.cornerRadius = 9
+        pill.layer?.cornerRadius = 9.5
         let tint = sectionTint(item.section)
         pill.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
         pill.translatesAutoresizingMaskIntoConstraints = false
 
         let sectionLabel = NSTextField(labelWithString: sectionTitle(item.section))
-        sectionLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        sectionLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
         sectionLabel.textColor = tint
         sectionLabel.alignment = .center
         sectionLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -294,26 +429,26 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         cell.addSubview(pill)
 
         NSLayoutConstraint.activate([
-            iconWell.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            iconWell.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 18),
             iconWell.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            iconWell.widthAnchor.constraint(equalToConstant: 28),
-            iconWell.heightAnchor.constraint(equalToConstant: 28),
+            iconWell.widthAnchor.constraint(equalToConstant: 30),
+            iconWell.heightAnchor.constraint(equalToConstant: 30),
 
             iconView.centerXAnchor.constraint(equalTo: iconWell.centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: iconWell.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 20),
-            iconView.heightAnchor.constraint(equalToConstant: 20),
+            iconView.widthAnchor.constraint(equalToConstant: 21),
+            iconView.heightAnchor.constraint(equalToConstant: 21),
 
-            titleLabel.leadingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 10),
+            titleLabel.leadingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 11),
             titleLabel.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: pill.leadingAnchor, constant: -10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: pill.leadingAnchor, constant: -12),
 
-            pill.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
+            pill.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -20),
             pill.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            pill.heightAnchor.constraint(equalToConstant: 19),
+            pill.heightAnchor.constraint(equalToConstant: 20),
 
-            sectionLabel.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 8),
-            sectionLabel.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
+            sectionLabel.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 9),
+            sectionLabel.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -9),
             sectionLabel.centerYAnchor.constraint(equalTo: pill.centerYAnchor)
         ])
 
@@ -349,5 +484,62 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
             return NSWorkspace.shared.icon(forFile: url.path)
         }
         return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: item.displayName) ?? NSImage()
+    }
+}
+
+/// Custom rounded selection & hover pill row view that stays vibrant while the search field has keyboard focus.
+private final class SearchPaletteRowView: NSTableRowView {
+    private var isHovered = false {
+        didSet { needsDisplay = true }
+    }
+
+    override var isEmphasized: Bool {
+        get { true }
+        set {}
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        isHovered = false
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        let pillRect = bounds.insetBy(dx: 10, dy: 2)
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: 9, yRadius: 9)
+        NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+        path.fill()
+        NSColor.controlAccentColor.withAlphaComponent(0.32).setStroke()
+        path.lineWidth = 0.75
+        path.stroke()
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        if !isSelected && isHovered {
+            let pillRect = bounds.insetBy(dx: 10, dy: 2)
+            let path = NSBezierPath(roundedRect: pillRect, xRadius: 9, yRadius: 9)
+            NSColor.labelColor.withAlphaComponent(0.05).setFill()
+            path.fill()
+        }
     }
 }
