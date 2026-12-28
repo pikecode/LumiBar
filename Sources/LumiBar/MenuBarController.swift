@@ -23,7 +23,8 @@ final class MenuBarController: NSObject {
     var onOpenSearchRequested: (() -> Void)?
     var onOpenSettingsRequested: (() -> Void)?
     var onOpenLayoutSettingsRequested: (() -> Void)?
-    var onToggleDisplayModeRequested: (() -> Void)?
+    var onSelectDisplayModeRequested: ((BarDisplayMode) -> Void)?
+    var onSelectSpacingPresetRequested: ((MenuBarSpacingPreset) -> Void)?
     var onCheckUpdatesRequested: (() -> Void)?
     var floatingBarFrameProvider: (() -> NSRect?)?
 
@@ -396,65 +397,247 @@ final class MenuBarController: NSObject {
         let settings = settingsProvider()
         let lang = settings.language
         let menu = NSMenu()
+        menu.minimumWidth = 236
 
+        // Compact brand & live status header
+        let headerItem = NSMenuItem()
+        headerItem.view = makeMenuHeaderView(settings: settings, lang: lang)
+        menu.addItem(headerItem)
+        menu.addItem(.separator())
+
+        // Group 1: Primary Actions
         let isCollapsed = engine.state.phase == .collapsed
         let toggleTitle = isCollapsed
-            ? L10n.text(zh: "展开隐藏图标 (\(settings.toggleShortcut.displayString))", en: "Show Hidden Items (\(settings.toggleShortcut.displayString))", language: lang)
-            : L10n.text(zh: "收起隐藏图标 (\(settings.toggleShortcut.displayString))", en: "Hide Menu Bar Items (\(settings.toggleShortcut.displayString))", language: lang)
-        let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(menuToggleExpand), keyEquivalent: "")
-        toggleItem.target = self
+            ? L10n.text(zh: "展开隐藏图标", en: "Show Hidden Items", language: lang)
+            : L10n.text(zh: "收起隐藏图标", en: "Hide Menu Bar Items", language: lang)
+        let toggleItem = makeMenuItem(
+            title: toggleTitle,
+            symbol: isCollapsed ? "chevron.left.circle" : "chevron.right.circle.fill",
+            action: #selector(menuToggleExpand),
+            shortcut: settings.toggleShortcut
+        )
         menu.addItem(toggleItem)
 
-        let modeTitle = settings.displayMode == .floatingBar
-            ? L10n.text(zh: "切换为：普通模式（原位展开）", en: "Switch to Inline Expansion", language: lang)
-            : L10n.text(zh: "切换为：聚合模式（悬浮毛玻璃条）", en: "Switch to Floating Bar Mode", language: lang)
-        let modeItem = NSMenuItem(title: modeTitle, action: #selector(menuToggleDisplayMode), keyEquivalent: "")
-        modeItem.target = self
-        menu.addItem(modeItem)
+        let searchItem = makeMenuItem(
+            title: L10n.text(zh: "搜索菜单栏图标...", en: "Search Menu Bar...", language: lang),
+            symbol: "magnifyingglass",
+            action: #selector(menuOpenSearch),
+            shortcut: settings.searchShortcut
+        )
+        menu.addItem(searchItem)
 
         if settings.alwaysHiddenEnabled {
-            let alwaysHiddenTitle = L10n.text(zh: "切换永久隐藏区 (⌥点击)", en: "Toggle Always-Hidden (⌥-Click)", language: lang)
-            let alwaysItem = NSMenuItem(title: alwaysHiddenTitle, action: #selector(menuToggleAlwaysHidden), keyEquivalent: "")
-            alwaysItem.target = self
+            let alwaysItem = makeMenuItem(
+                title: L10n.text(zh: "切换永久隐藏区", en: "Toggle Always-Hidden", language: lang),
+                symbol: "eye.slash",
+                action: #selector(menuToggleAlwaysHidden),
+                shortcut: settings.alwaysHiddenShortcut
+            )
             menu.addItem(alwaysItem)
         }
 
-        let searchTitle = L10n.text(zh: "搜索菜单栏图标 (\(settings.searchShortcut.displayString))", en: "Search Menu Bar (\(settings.searchShortcut.displayString))", language: lang)
-        let searchItem = NSMenuItem(title: searchTitle, action: #selector(menuOpenSearch), keyEquivalent: "")
-        searchItem.target = self
-        menu.addItem(searchItem)
+        menu.addItem(.separator())
+
+        // Group 2: Display Mode & Spacing Submenus
+        let modeParent = makeMenuItem(
+            title: L10n.text(zh: "展开模式", en: "Display Mode", language: lang),
+            symbol: "macwindow.on.rectangle",
+            action: nil
+        )
+        let modeSubmenu = NSMenu()
+        let modeSpecs: [(BarDisplayMode, String, String, String)] = [
+            (.auto, "sparkles", "自动（刘海屏悬浮条）", "Auto (Notch Floating)"),
+            (.inline, "menubar.rectangle", "原位展开", "Inline Expansion"),
+            (.floatingBar, "rectangle.topthird.inset.filled", "聚合悬浮条", "Floating Bar")
+        ]
+        for (idx, spec) in modeSpecs.enumerated() {
+            let sub = makeMenuItem(
+                title: L10n.text(zh: spec.2, en: spec.3, language: lang),
+                symbol: spec.1,
+                action: #selector(menuSelectDisplayMode(_:))
+            )
+            sub.tag = idx
+            sub.state = (settings.displayMode == spec.0) ? .on : .off
+            modeSubmenu.addItem(sub)
+        }
+        modeParent.submenu = modeSubmenu
+        menu.addItem(modeParent)
+
+        let spacingParent = makeMenuItem(
+            title: L10n.text(zh: "图标间距", en: "Icon Spacing", language: lang),
+            symbol: "arrow.left.and.right.square",
+            action: nil
+        )
+        let spacingSubmenu = NSMenu()
+        let spacingSpecs: [(MenuBarSpacingPreset, String, String)] = [
+            (.systemDefault, "系统默认", "System Default"),
+            (.compact, "紧凑 (6pt)", "Compact (6pt)"),
+            (.ultraCompact, "极简超紧 (2pt)", "Ultra-Compact (2pt)")
+        ]
+        for (idx, spec) in spacingSpecs.enumerated() {
+            let sub = makeMenuItem(
+                title: L10n.text(zh: spec.1, en: spec.2, language: lang),
+                symbol: nil,
+                action: #selector(menuSelectSpacingPreset(_:))
+            )
+            sub.tag = idx
+            sub.state = (settings.spacingPreset == spec.0) ? .on : .off
+            spacingSubmenu.addItem(sub)
+        }
+        spacingParent.submenu = spacingSubmenu
+        menu.addItem(spacingParent)
 
         menu.addItem(.separator())
 
-        let layoutTitle = L10n.text(zh: "菜单栏布局...", en: "Menu Bar Layout...", language: lang)
-        let layoutItem = NSMenuItem(title: layoutTitle, action: #selector(menuOpenLayoutSettings), keyEquivalent: "")
-        layoutItem.target = self
-        menu.addItem(layoutItem)
+        // Group 3: Layout, Preferences & Updates
+        menu.addItem(makeMenuItem(
+            title: L10n.text(zh: "菜单栏布局...", en: "Menu Bar Layout...", language: lang),
+            symbol: "slider.horizontal.3",
+            action: #selector(menuOpenLayoutSettings)
+        ))
 
-        let settingsTitle = L10n.text(zh: "通用设置...", en: "Settings...", language: lang)
-        let settingsItem = NSMenuItem(title: settingsTitle, action: #selector(menuOpenSettings), keyEquivalent: ",")
-        settingsItem.target = self
+        let settingsItem = makeMenuItem(
+            title: L10n.text(zh: "通用设置...", en: "Settings...", language: lang),
+            symbol: "gearshape",
+            action: #selector(menuOpenSettings),
+            keyEquivalent: ",",
+            modifiers: [.command]
+        )
         menu.addItem(settingsItem)
 
-        let updateTitle = L10n.text(zh: "检查更新...", en: "Check for Updates...", language: lang)
-        let updateItem = NSMenuItem(title: updateTitle, action: #selector(menuCheckUpdates), keyEquivalent: "")
-        updateItem.target = self
-        menu.addItem(updateItem)
+        menu.addItem(makeMenuItem(
+            title: L10n.text(zh: "检查更新...", en: "Check for Updates...", language: lang),
+            symbol: "arrow.triangle.2.circlepath",
+            action: #selector(menuCheckUpdates)
+        ))
 
         menu.addItem(.separator())
 
-        let quitTitle = L10n.text(zh: "退出 LumiBar", en: "Quit LumiBar", language: lang)
-        let quitItem = NSMenuItem(title: quitTitle, action: #selector(menuQuit), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+        menu.addItem(makeMenuItem(
+            title: L10n.text(zh: "退出 LumiBar", en: "Quit LumiBar", language: lang),
+            symbol: "power",
+            action: #selector(menuQuit),
+            keyEquivalent: "q",
+            modifiers: [.command]
+        ))
 
         mainControlItem.menu = menu
         mainControlItem.button?.performClick(nil)
         mainControlItem.menu = nil
     }
 
+    private func makeMenuHeaderView(settings: BarSettings, lang: AppLanguage) -> NSView {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 236, height: 34))
+
+        let iconView = NSImageView()
+        iconView.image = NSApp.applicationIconImage
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleLabel = NSTextField(labelWithString: "LumiBar")
+        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.textColor = .labelColor
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let statusText: String
+        let statusTint: NSColor
+        switch engine.state.phase {
+        case .collapsed:
+            statusText = L10n.text(zh: "已收起", en: "Hidden", language: lang)
+            statusTint = .secondaryLabelColor
+        case .expandedFloatingBar:
+            statusText = L10n.text(zh: "悬浮条", en: "Floating", language: lang)
+            statusTint = .controlAccentColor
+        case .expandedInline:
+            statusText = L10n.text(zh: "已展开", en: "Expanded", language: lang)
+            statusTint = .controlAccentColor
+        case .expandedAlwaysHidden:
+            statusText = L10n.text(zh: "全部展开", en: "All Shown", language: lang)
+            statusTint = .systemOrange
+        }
+
+        let badge = NSView()
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 8
+        badge.layer?.backgroundColor = statusTint.withAlphaComponent(0.14).cgColor
+        badge.translatesAutoresizingMaskIntoConstraints = false
+
+        let badgeLabel = NSTextField(labelWithString: statusText)
+        badgeLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        badgeLabel.textColor = statusTint
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(badgeLabel)
+
+        container.addSubview(iconView)
+        container.addSubview(titleLabel)
+        container.addSubview(badge)
+
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 14),
+            iconView.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+
+            badge.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -14),
+            badge.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            badge.heightAnchor.constraint(equalToConstant: 18),
+
+            badgeLabel.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 7),
+            badgeLabel.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -7),
+            badgeLabel.centerYAnchor.constraint(equalTo: badge.centerYAnchor)
+        ])
+
+        return container
+    }
+
+    private func makeMenuItem(
+        title: String,
+        symbol: String?,
+        action: Selector?,
+        shortcut: ShortcutModel? = nil,
+        keyEquivalent: String = "",
+        modifiers: NSEvent.ModifierFlags = []
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.target = self
+        if !modifiers.isEmpty {
+            item.keyEquivalentModifierMask = modifiers
+        }
+        if let shortcut {
+            item.keyEquivalent = ShortcutModel.keyLabel(for: shortcut.keyCode).lowercased()
+            var flags: NSEvent.ModifierFlags = []
+            if (shortcut.modifiers & ShortcutModel.cmdKeyMask) != 0 { flags.insert(.command) }
+            if (shortcut.modifiers & ShortcutModel.shiftKeyMask) != 0 { flags.insert(.shift) }
+            if (shortcut.modifiers & ShortcutModel.optionKeyMask) != 0 { flags.insert(.option) }
+            if (shortcut.modifiers & ShortcutModel.controlKeyMask) != 0 { flags.insert(.control) }
+            item.keyEquivalentModifierMask = flags
+        }
+        if let symbol {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+            img?.isTemplate = true
+            item.image = img
+        }
+        return item
+    }
+
     @objc private func menuToggleExpand() { toggleExpand() }
-    @objc private func menuToggleDisplayMode() { onToggleDisplayModeRequested?() }
+    @objc private func menuSelectDisplayMode(_ sender: NSMenuItem) {
+        let modes = BarDisplayMode.allCases
+        if sender.tag >= 0, sender.tag < modes.count {
+            onSelectDisplayModeRequested?(modes[sender.tag])
+        }
+    }
+    @objc private func menuSelectSpacingPreset(_ sender: NSMenuItem) {
+        let presets = MenuBarSpacingPreset.allCases
+        if sender.tag >= 0, sender.tag < presets.count {
+            onSelectSpacingPresetRequested?(presets[sender.tag])
+        }
+    }
     @objc private func menuToggleAlwaysHidden() { toggleAlwaysHidden() }
     @objc private func menuArrangeIcons() { toggleArrangeMode() }
     @objc private func menuOpenSearch() { onOpenSearchRequested?() }

@@ -96,17 +96,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.presentSettingsWindow(selectingPane: 1)
         }
 
-        controller.onToggleDisplayModeRequested = { [weak self] in
+        controller.onSelectDisplayModeRequested = { [weak self] mode in
             guard let self else { return }
             var settings = self.settingsStore.load()
-            settings.displayMode = (settings.displayMode == .floatingBar) ? .inline : .floatingBar
+            settings.displayMode = mode
             self.settingsStore.save(settings)
             self.menuBarController?.refreshScreenConfiguration()
             self.settingsWindow?.reloadFromState()
-            let msg = settings.displayMode == .floatingBar
-                ? L10n.text(zh: "已切换为：聚合模式（悬浮毛玻璃条）", en: "Switched to Floating Bar Mode", language: settings.language)
-                : L10n.text(zh: "已切换为：普通模式（原位展开）", en: "Switched to Inline Expansion", language: settings.language)
+            let msg: String
+            switch mode {
+            case .auto:
+                msg = L10n.text(zh: "展开模式：自动", en: "Display Mode: Auto", language: settings.language)
+            case .inline:
+                msg = L10n.text(zh: "展开模式：原位展开", en: "Display Mode: Inline", language: settings.language)
+            case .floatingBar:
+                msg = L10n.text(zh: "展开模式：聚合悬浮条", en: "Display Mode: Floating Bar", language: settings.language)
+            }
             self.toast.show(message: msg)
+        }
+
+        controller.onSelectSpacingPresetRequested = { [weak self] preset in
+            guard let self else { return }
+            var settings = self.settingsStore.load()
+            settings.spacingPreset = preset
+            self.settingsStore.save(settings)
+            _ = self.spacingManager.apply(preset: preset)
+            self.settingsWindow?.reloadFromState()
+            let msg = L10n.text(
+                zh: "已切换菜单栏图标间距（新启动应用或重新登录后全面生效）",
+                en: "Menu bar spacing updated (applies to new apps or after re-login)",
+                language: settings.language
+            )
+            self.toast.show(message: msg, duration: 2.5)
         }
 
         controller.onCheckUpdatesRequested = { [weak self] in
