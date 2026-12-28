@@ -12,8 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let capturer = MenuBarIconCapturer()
     private let clickForwarder = ClickForwarder()
     private let floatingBarPanel = FloatingBarPanel()
+    private let searchPalette = SearchPaletteWindow()
+    private let spacingManager = SpacingManager()
+    private let launchAtLoginManager = LaunchAtLoginManager()
+    private let updateChecker = UpdateChecker()
 
     private var menuBarController: MenuBarController?
+    private var settingsWindow: SettingsWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if terminateIfDuplicateInstance() {
@@ -59,21 +64,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         controller.onOpenSearchRequested = { [weak self] in
-            guard let self else { return }
-            let lang = self.settingsStore.load().language
-            self.toast.show(message: L10n.text(zh: "搜索面板将在 Batch 5 启用", en: "Search palette coming in Batch 5", language: lang))
+            self?.presentSearchPalette()
         }
 
         controller.onOpenSettingsRequested = { [weak self] in
-            guard let self else { return }
-            let lang = self.settingsStore.load().language
-            self.toast.show(message: L10n.text(zh: "设置窗口将在 Batch 5 启用", en: "Settings window coming in Batch 5", language: lang))
+            self?.presentSettingsWindow()
         }
 
         controller.onCheckUpdatesRequested = { [weak self] in
             guard let self else { return }
             let lang = self.settingsStore.load().language
-            self.toast.show(message: L10n.text(zh: "更新检查将在 Batch 5 启用", en: "Update checker coming in Batch 5", language: lang))
+            self.updateChecker.checkForUpdates(language: lang) { message in
+                self.toast.show(message: message)
+            }
+        }
+
+        searchPalette.onSelectItem = { [weak self] item in
+            guard let self, let controller = self.menuBarController else { return }
+            self.engine.closeSearch()
+            self.clickForwarder.triggerItem(
+                item,
+                temporarilyReveal: { section in
+                    controller.temporarilyReveal(section: section)
+                },
+                restoreDividers: {
+                    controller.syncDividerWidths()
+                }
+            )
+        }
+
+        searchPalette.onClose = { [weak self] in
+            self?.engine.closeSearch()
         }
 
         hotkeyManager.onAction = { [weak self] action in
@@ -132,6 +153,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 language: language
             )
         }
+    }
+
+    private func presentSearchPalette() {
+        guard let controller = menuBarController else { return }
+        if engine.state.isSearchOpen {
+            searchPalette.dismissPalette()
+            return
+        }
+        engine.openSearch()
+        let dividers = controller.dividerPositionsOnScreen()
+        let allItems = scanner.scanItems(
+            hiddenDividerX: dividers.hiddenX,
+            alwaysHiddenDividerX: dividers.alwaysHiddenX
+        )
+        let screen = controller.activeScreen()
+        let language = settingsStore.load().language
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let icons = await self.capturer.captureIcons(for: allItems)
+            self.searchPalette.show(items: allItems, icons: icons, language: language, screen: screen)
+        }
+    }
+
+    private func presentSettingsWindow() {
+        if settingsWindow == nil {
+            let window = SettingsWindow(
+                settingsStore: settingsStore,
+                permissionManager: permissionManager,
+                spacingManager: spacingManager,
+                launchAtLoginManager: launchAtLoginManager,
+                updateChecker: updateChecker
+            )
+            window.onSettingsChanged = { [weak self] settings in
+                self?.hotkeyManager.register(settings: settings)
+                self?.menuBarController?.refreshScreenConfiguration()
+            }
+            window.onSpacingApplied = { [weak self] preset in
+                guard let self else { return }
+                let lang = self.settingsStore.load().language
+                let msg = L10n.text(
+                    zh: "已应用间距预设（重新登录或重启菜单栏应用后全面生效）",
+                    en: "Spacing applied (takes full effect for new apps or after re-login)",
+                    language: lang
+                )
+                self.toast.show(message: msg, duration: 2.5)
+            }
+            window.onStatusMessage = { [weak self] msg in
+                self?.toast.show(message: msg)
+            }
+            self.settingsWindow = window
+        }
+        settingsWindow?.present()
     }
 
     private func registerHotkeys() {
