@@ -20,7 +20,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuBarController: MenuBarController?
     private var settingsWindow: SettingsWindow?
-    private var hasPromptedAccessibilityThisSession = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if terminateIfDuplicateInstance() {
@@ -142,10 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let screen = controller.activeScreen()
         let anchorRect = controller.mainControlButtonFrameOnScreen()
         let language = settingsStore.load().language
+        let canCapture = permissionManager.isScreenRecordingGranted()
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let icons = await self.capturer.captureIcons(for: hiddenItems)
+            let icons = canCapture ? await self.capturer.captureIcons(for: hiddenItems) : [:]
             guard self.engine.state.phase == .expandedFloatingBar else { return }
             self.floatingBarPanel.show(
                 items: hiddenItems,
@@ -171,10 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let screen = controller.activeScreen()
         let language = settingsStore.load().language
+        let canCapture = permissionManager.isScreenRecordingGranted()
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let icons = await self.capturer.captureIcons(for: allItems)
+            let icons = canCapture ? await self.capturer.captureIcons(for: allItems) : [:]
             self.searchPalette.show(items: allItems, icons: icons, language: language, screen: screen)
         }
     }
@@ -215,41 +216,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     hiddenDividerX: dividers.hiddenX,
                     alwaysHiddenDividerX: dividers.alwaysHiddenX
                 )
+                let canCapture = self.permissionManager.isScreenRecordingGranted()
                 Task { @MainActor in
-                    let icons = await self.capturer.captureIcons(for: items)
+                    let icons = canCapture ? await self.capturer.captureIcons(for: items) : [:]
                     completion(items, icons)
                 }
             }
-            window.onMoveMenuBarItem = { [weak self] item, targetSection in
-                guard let self, let controller = self.menuBarController else { return }
+            window.onMoveMenuBarItem = { [weak self] item, targetSection, completion in
+                guard let self, let controller = self.menuBarController else {
+                    completion(false)
+                    return
+                }
                 let lang = self.settingsStore.load().language
                 if !self.permissionManager.isAccessibilityGranted() {
-                    if !self.hasPromptedAccessibilityThisSession {
-                        self.hasPromptedAccessibilityThisSession = true
-                        self.toast.show(
-                            message: L10n.text(
-                                zh: "已保存布局；如需自动移动顶部图标，请在「通用与权限」开启辅助功能",
-                                en: "Saved; grant Accessibility in General tab to auto-move menu bar icons",
-                                language: lang
-                            ),
-                            duration: 2.8
-                        )
-                    }
+                    self.toast.show(
+                        message: L10n.text(
+                            zh: "尚未授权「辅助功能」，无法自动移动图标（请点击下方授权按钮或按住 ⌘ 手动拖动）",
+                            en: "Grant Accessibility first to auto-move icons (or ⌘-drag manually in the menu bar)",
+                            language: lang
+                        ),
+                        duration: 3.0
+                    )
+                    completion(false)
                     return
                 }
                 controller.expandInlineForEditing()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                    let dividers = controller.dividerPositionsOnScreen()
-                    if let hiddenX = dividers.hiddenX, let alwaysX = dividers.alwaysHiddenX {
-                        _ = self.layoutMover.moveItem(
-                            item,
-                            to: targetSection,
-                            hiddenDividerX: hiddenX,
-                            alwaysHiddenDividerX: alwaysX
-                        )
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+                    let frames = controller.dividerFramesOnScreen()
+                    guard let hiddenFrame = frames.hiddenFrame,
+                          let alwaysFrame = frames.alwaysHiddenFrame else {
                         controller.collapse()
+                        completion(false)
+                        return
+                    }
+                    self.layoutMover.moveItem(
+                        windowID: item.windowID,
+                        to: targetSection,
+                        hiddenDividerFrame: hiddenFrame,
+                        alwaysHiddenDividerFrame: alwaysFrame
+                    ) { success in
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            controller.collapse()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                completion(success)
+                            }
+                        }
                     }
                 }
             }

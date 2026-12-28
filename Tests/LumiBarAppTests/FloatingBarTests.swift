@@ -4,7 +4,7 @@ import LumiBarCore
 
 final class FloatingBarTests: XCTestCase {
     func testPartitionSectionByDividerPositions() {
-        // Layout: [alwaysHidden < 400] [400..800 hidden] [> 800 visible]
+        // Expanded layout: [alwaysHidden < 400] [400..800 hidden] [>= 800 visible]
         XCTAssertEqual(
             MenuBarItemScanner.partitionSection(itemX: 250, hiddenDividerX: 800, alwaysHiddenDividerX: 400),
             .alwaysHidden
@@ -15,6 +15,20 @@ final class FloatingBarTests: XCTestCase {
         )
         XCTAssertEqual(
             MenuBarItemScanner.partitionSection(itemX: 950, hiddenDividerX: 800, alwaysHiddenDividerX: 400),
+            .visible
+        )
+
+        // Collapsed layout using divider minX (alwaysHiddenDivider stays 22pt wide at -3856, hiddenDivider starts at -3756):
+        XCTAssertEqual(
+            MenuBarItemScanner.partitionSection(itemX: -3896, hiddenDividerX: -3756, alwaysHiddenDividerX: -3856),
+            .alwaysHidden
+        )
+        XCTAssertEqual(
+            MenuBarItemScanner.partitionSection(itemX: -3836, hiddenDividerX: -3756, alwaysHiddenDividerX: -3856),
+            .hidden
+        )
+        XCTAssertEqual(
+            MenuBarItemScanner.partitionSection(itemX: 1260, hiddenDividerX: -3756, alwaysHiddenDividerX: -3856),
             .visible
         )
     }

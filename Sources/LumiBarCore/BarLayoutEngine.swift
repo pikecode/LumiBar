@@ -47,12 +47,14 @@ public final class BarLayoutEngine {
     }
 
     /// Computes the target lengths for both menu bar divider `NSStatusItem`s.
+    /// Keeping `alwaysHiddenDividerLength` at `expandedDividerLength` while collapsed preserves
+    /// distinct off-screen X ranges so `alwaysHidden` and `hidden` items remain accurately partitioned.
     public var dividerWidths: DividerWidths {
         switch state.phase {
         case .collapsed, .expandedFloatingBar:
             return DividerWidths(
                 hiddenDividerLength: Self.collapsedDividerLength,
-                alwaysHiddenDividerLength: Self.collapsedDividerLength
+                alwaysHiddenDividerLength: Self.expandedDividerLength
             )
         case .expandedInline:
             return DividerWidths(

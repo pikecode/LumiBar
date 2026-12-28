@@ -55,8 +55,13 @@ public struct PermissionSnapshot: Codable, Equatable, Sendable {
         self.screenRecordingGranted = screenRecordingGranted
     }
 
-    /// Floating bar requires screen recording to render hidden item thumbnails.
+    /// Floating bar works with thumbnails when Screen Recording is granted, and with app icons otherwise.
     public var canUseFloatingBar: Bool {
+        true
+    }
+
+    /// Live menu bar thumbnail capture requires Screen Recording permission.
+    public var canCaptureThumbnails: Bool {
         screenRecordingGranted
     }
 
@@ -106,17 +111,28 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         self.isSystemItem = isSystemItem
     }
 
-    /// Human-friendly display label preferring ownerName, falling back to title or bundle ID.
+    /// Human-friendly display label preferring ownerName, ignoring generic macOS "Item-N" window titles.
     public var displayName: String {
+        let cleanedTitle = Self.meaningfulTitle(title)
         if !ownerName.isEmpty {
-            if let title, !title.isEmpty, title != ownerName {
-                return "\(ownerName) — \(title)"
+            if let cleanedTitle, cleanedTitle != ownerName {
+                return "\(ownerName) — \(cleanedTitle)"
             }
             return ownerName
         }
-        if let title, !title.isEmpty {
-            return title
+        if let cleanedTitle {
+            return cleanedTitle
         }
         return bundleIdentifier ?? "Unknown Item"
+    }
+
+    private static func meaningfulTitle(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("Item-") || trimmed == "StatusItem" {
+            return nil
+        }
+        return trimmed
     }
 }

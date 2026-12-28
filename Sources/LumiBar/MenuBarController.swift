@@ -77,6 +77,11 @@ final class MenuBarController: NSObject {
     }
 
     func expandInlineForEditing() {
+        engine.expandInlineForEditing()
+        applyCurrentEngineState()
+    }
+
+    func toggleArrangeMode() {
         if engine.state.phase == .expandedAlwaysHidden {
             engine.collapse()
         } else {
@@ -138,9 +143,18 @@ final class MenuBarController: NSObject {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
+    func dividerFramesOnScreen() -> (hiddenFrame: NSRect?, alwaysHiddenFrame: NSRect?) {
+        let hiddenFrame = hiddenDividerItem.button?.window?.frame
+        let alwaysFrame = alwaysHiddenDividerItem.button?.window?.frame
+        return (hiddenFrame, alwaysFrame)
+    }
+
+    /// Returns `minX` of both dividers in screen coordinates.
+    /// Using `minX` works identically across collapsed, expandedInline, and expandedAlwaysHidden phases
+    /// because `alwaysHiddenDivider` stays compact (22pt) when collapsed.
     func dividerPositionsOnScreen() -> (hiddenX: Double?, alwaysHiddenX: Double?) {
-        let hiddenX = hiddenDividerItem.button?.window.map { Double($0.frame.maxX) }
-        let alwaysX = alwaysHiddenDividerItem.button?.window.map { Double($0.frame.maxX) }
+        let hiddenX = hiddenDividerItem.button?.window.map { Double($0.frame.minX) }
+        let alwaysX = alwaysHiddenDividerItem.button?.window.map { Double($0.frame.minX) }
         return (hiddenX, alwaysX)
     }
 
@@ -327,7 +341,7 @@ final class MenuBarController: NSObject {
 
     @objc private func menuToggleExpand() { toggleExpand() }
     @objc private func menuToggleAlwaysHidden() { toggleAlwaysHidden() }
-    @objc private func menuArrangeIcons() { expandInlineForEditing() }
+    @objc private func menuArrangeIcons() { toggleArrangeMode() }
     @objc private func menuOpenSearch() { onOpenSearchRequested?() }
     @objc private func menuOpenSettings() { onOpenSettingsRequested?() }
     @objc private func menuCheckUpdates() { onCheckUpdatesRequested?() }

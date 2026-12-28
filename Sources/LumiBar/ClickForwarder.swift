@@ -15,11 +15,16 @@ final class ClickForwarder {
             return
         }
 
-        // Fallback: temporarily reveal section, post synthetic click, and restore dividers.
+        // Fallback: temporarily reveal section, query live on-screen bounds, post synthetic click, and restore dividers.
         temporarilyReveal(item.section)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            self.postClick(atX: item.frameX + item.frameWidth / 2, y: item.frameY + item.frameHeight / 2)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            let bounds = MenuBarItemScanner.liveBounds(for: item.windowID)
+            let clickX = bounds.map { Double($0.midX) } ?? (item.frameX + item.frameWidth / 2)
+            let clickY = bounds.map { Double($0.midY) } ?? (item.frameY + item.frameHeight / 2)
+            if clickX >= 0 {
+                self.postClick(atX: clickX, y: max(12.0, clickY))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
                 restoreDividers()
             }
         }

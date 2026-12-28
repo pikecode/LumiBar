@@ -13,9 +13,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     var onSpacingApplied: ((MenuBarSpacingPreset) -> Void)?
     var onStatusMessage: ((String) -> Void)?
     var onRequestMenuBarItems: ((@escaping ([BarItemDescriptor], [String: NSImage]) -> Void) -> Void)?
-    var onMoveMenuBarItem: ((BarItemDescriptor, BarSection) -> Void)?
+    var onMoveMenuBarItem: ((BarItemDescriptor, BarSection, @escaping (Bool) -> Void) -> Void)?
 
     let tabView = NSTabView()
+    private var activationObserver: NSObjectProtocol?
 
     // Tab 1 controls
     private let displayModePopup = NSPopUpButton()
@@ -27,9 +28,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let layoutTableView = NSTableView()
     private let layoutScrollView = NSScrollView()
     private let refreshLayoutButton = NSButton(title: "", target: nil, action: nil)
+    private let layoutPermissionButton = NSButton(title: "", target: nil, action: nil)
     private let layoutHintLabel = NSTextField(wrappingLabelWithString: "")
     private var discoveredItems: [BarItemDescriptor] = []
     private var discoveredIcons: [String: NSImage] = [:]
+    private var isMovingItem = false
 
     // Tab 3 controls
     private let spacingPopup = NSPopUpButton()
@@ -70,6 +73,22 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         center()
         setupTabs()
         reloadFromState()
+
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.isVisible else { return }
+            self.reloadFromState()
+            self.refreshDiscoveredItems()
+        }
+    }
+
+    deinit {
+        if let activationObserver {
+            NotificationCenter.default.removeObserver(activationObserver)
+        }
     }
 
     func present() {
@@ -140,12 +159,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         refreshLayoutButton.action = #selector(refreshLayoutClicked)
         refreshLayoutButton.translatesAutoresizingMaskIntoConstraints = false
 
+        layoutPermissionButton.target = self
+        layoutPermissionButton.action = #selector(grantAccessibilityClicked)
+        layoutPermissionButton.translatesAutoresizingMaskIntoConstraints = false
+
         layoutHintLabel.textColor = .secondaryLabelColor
         layoutHintLabel.font = NSFont.systemFont(ofSize: 11)
         layoutHintLabel.translatesAutoresizingMaskIntoConstraints = false
 
         container.addSubview(layoutScrollView)
         container.addSubview(refreshLayoutButton)
+        container.addSubview(layoutPermissionButton)
         container.addSubview(layoutHintLabel)
 
         NSLayoutConstraint.activate([
@@ -157,8 +181,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             refreshLayoutButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
             refreshLayoutButton.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
 
+            layoutPermissionButton.trailingAnchor.constraint(equalTo: refreshLayoutButton.leadingAnchor, constant: -8),
+            layoutPermissionButton.centerYAnchor.constraint(equalTo: refreshLayoutButton.centerYAnchor),
+
             layoutHintLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
-            layoutHintLabel.trailingAnchor.constraint(equalTo: refreshLayoutButton.leadingAnchor, constant: -12),
+            layoutHintLabel.trailingAnchor.constraint(equalTo: layoutPermissionButton.leadingAnchor, constant: -10),
             layoutHintLabel.centerYAnchor.constraint(equalTo: refreshLayoutButton.centerYAnchor)
         ])
 
@@ -285,11 +312,20 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             layoutTableView.tableColumns[2].title = L10n.text(zh: "图标", en: "Item", language: lang)
         }
         refreshLayoutButton.title = L10n.text(zh: "刷新列表", en: "Refresh", language: lang)
-        layoutHintLabel.stringValue = L10n.text(
-            zh: "勾选即可自动移动图标到隐藏区或永久隐藏区（需辅助功能权限；也可按住 ⌘ 直接拖动）",
-            en: "Check to move items to Hidden or Always-Hidden (uses Accessibility, or ⌘-drag in menu bar).",
-            language: lang
-        )
+        layoutPermissionButton.title = L10n.text(zh: "授权辅助功能", en: "Grant Accessibility", language: lang)
+        layoutPermissionButton.isHidden = perms.accessibilityGranted
+        layoutHintLabel.stringValue = perms.accessibilityGranted
+            ? L10n.text(
+                zh: "已获得辅助功能权限：直接勾选即可自动移动对应菜单栏图标。",
+                en: "Accessibility granted: check boxes to move menu bar icons automatically.",
+                language: lang
+            )
+            : L10n.text(
+                zh: "未授权辅助功能：请先点右侧按钮授权，才能通过勾选自动移动图标。",
+                en: "Accessibility not granted: click button to enable auto-moving icons.",
+                language: lang
+            )
+        layoutHintLabel.textColor = perms.accessibilityGranted ? .secondaryLabelColor : .systemOrange
 
         // Tab 1
         displayModePopup.removeAllItems()
@@ -465,17 +501,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func applySectionChange(item: BarItemDescriptor, to target: BarSection) {
-        var settings = settingsStore.load()
-        let key = item.bundleIdentifier ?? item.ownerName
-        if target == .visible {
-            settings.sectionOverrides.removeValue(forKey: key)
-        } else {
-            settings.sectionOverrides[key] = target
+        guard !isMovingItem else {
+            layoutTableView.reloadData()
+            return
         }
-        settingsStore.save(settings)
-        onMoveMenuBarItem?(item, target)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.refreshDiscoveredItems()
+        isMovingItem = true
+        onMoveMenuBarItem?(item, target) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.isMovingItem = false
+                self?.reloadFromState()
+                self?.refreshDiscoveredItems()
+            }
         }
     }
 
@@ -488,8 +524,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard row < discoveredItems.count, let colID = tableColumn?.identifier.rawValue else { return nil }
         let item = discoveredItems[row]
-        let overrideSection = settingsStore.load().sectionOverrides[item.bundleIdentifier ?? item.ownerName]
-        let effectiveSection = overrideSection ?? item.section
+        let effectiveSection = item.section
 
         if colID == "alwaysHidden" {
             let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleAlwaysHiddenCheckbox(_:)))

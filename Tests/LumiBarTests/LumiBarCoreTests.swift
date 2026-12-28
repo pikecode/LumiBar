@@ -101,6 +101,20 @@ private func runBarModelAndMatcherTests() {
 
     let noMatch = BarItemMatcher.search(query: "zzzznotfound", in: items)
     assertTrue(noMatch.isEmpty, "Unmatched query returns empty list")
+
+    let genericTitleItem = BarItemDescriptor(
+        id: "4",
+        ownerName: "微信",
+        bundleIdentifier: "com.tencent.xinWeChat",
+        title: "Item-0",
+        windowID: 104,
+        frameX: 1500,
+        frameY: 0,
+        frameWidth: 38,
+        frameHeight: 24,
+        section: .visible
+    )
+    assertEqual(genericTitleItem.displayName, "微信", "Generic Item-0 window title is stripped from displayName")
 }
 
 private func runSpacingConfigTests() {
@@ -170,26 +184,28 @@ private func runLayoutEngineTests() {
     let engine = BarLayoutEngine()
     assertEqual(engine.state.phase, .collapsed, "Initial phase is collapsed")
     assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Hidden divider starts collapsed")
-    assertEqual(engine.dividerWidths.alwaysHiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Always-hidden divider starts collapsed")
+    assertEqual(engine.dividerWidths.alwaysHiddenDividerLength, BarLayoutEngine.expandedDividerLength, "Always-hidden divider stays compact while collapsed to preserve partition")
 
-    // 2. Auto mode on notched screen with screen recording -> floating bar
+    // 2. Auto mode on notched screen -> floating bar
     engine.toggleExpand(hasNotch: true, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
-    assertEqual(engine.state.phase, .expandedFloatingBar, "Notched + auto + permission opens floating bar")
+    assertEqual(engine.state.phase, .expandedFloatingBar, "Notched + auto opens floating bar")
     assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Floating bar keeps menu bar hidden divider collapsed")
 
     // Toggle again collapses
     engine.toggleExpand(hasNotch: true, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
     assertEqual(engine.state.phase, .collapsed, "Second toggle collapses floating bar")
 
-    // 3. Graceful degradation when screen recording denied
+    // 3. Without screen recording, floating bar still opens (falls back to app icons)
     engine.toggleExpand(hasNotch: true, permissions: noPerms, settings: BarSettings(displayMode: .auto))
-    assertEqual(engine.state.phase, .expandedInline, "Without screen recording, notched auto degrades to inline")
-    assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.expandedDividerLength, "Inline expansion shrinks hidden divider")
+    assertEqual(engine.state.phase, .expandedFloatingBar, "Without screen recording, notched auto still opens floating bar with app icons")
+    assertFalse(noPerms.canCaptureThumbnails, "Thumbnail capture reports false without screen recording")
 
     // 4. Unnotched screen with auto -> inline
     engine.collapse()
     engine.toggleExpand(hasNotch: false, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
     assertEqual(engine.state.phase, .expandedInline, "Unnotched + auto expands inline")
+    assertEqual(engine.dividerWidths.hiddenDividerLength, BarLayoutEngine.expandedDividerLength, "Inline expansion shrinks hidden divider")
+    assertEqual(engine.dividerWidths.alwaysHiddenDividerLength, BarLayoutEngine.collapsedDividerLength, "Inline expansion keeps always-hidden collapsed")
 
     // 5. Explicit floatingBar mode on unnotched screen
     engine.collapse()
@@ -237,14 +253,14 @@ private func runLayoutEngineTests() {
     engine.tick(elapsed: 120.0, settings: manualSettings)
     assertEqual(engine.state.phase, .expandedInline, "Manual delay does not auto-collapse")
 
-    // 10. Screen configuration change & permission revocation
+    // 10. Screen configuration change
     engine.collapse()
     engine.toggleExpand(hasNotch: true, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
     assertEqual(engine.state.phase, .expandedFloatingBar, "Starts in floating bar")
     engine.screenConfigurationChanged(hasNotch: false, permissions: fullPerms, settings: BarSettings(displayMode: .auto))
     assertEqual(engine.state.phase, .expandedInline, "Switching to unnotched screen in auto mode transitions to inline")
     engine.screenConfigurationChanged(hasNotch: true, permissions: noPerms, settings: BarSettings(displayMode: .floatingBar))
-    assertEqual(engine.state.phase, .expandedInline, "Revoking screen recording degrades floating bar to inline")
+    assertEqual(engine.state.phase, .expandedFloatingBar, "Explicit floatingBar mode stays in floating bar using app icons")
 }
 
 @main

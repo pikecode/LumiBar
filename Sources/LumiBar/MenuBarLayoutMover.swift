@@ -3,49 +3,117 @@ import ApplicationServices
 import CoreGraphics
 import LumiBarCore
 
-/// Programmatically moves a menu bar status item across dividers using Command-drag CGEvent.
+/// Programmatically moves a menu bar status item across dividers using a real Command-drag CGEvent sequence.
 final class MenuBarLayoutMover {
-    func moveItem(
-        _ item: BarItemDescriptor,
-        to targetSection: BarSection,
-        hiddenDividerX: Double,
-        alwaysHiddenDividerX: Double
-    ) -> Bool {
-        guard AXIsProcessTrusted() else { return false }
+    private static let commandKeyCode: CGKeyCode = 0x37 // Left Command
 
-        let startX = item.frameX + item.frameWidth / 2
-        let startY = max(12.0, item.frameY + item.frameHeight / 2)
+    func moveItem(
+        windowID: UInt32,
+        to targetSection: BarSection,
+        hiddenDividerFrame: NSRect,
+        alwaysHiddenDividerFrame: NSRect,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard AXIsProcessTrusted() else {
+            completion(false)
+            return
+        }
+
+        guard let liveBounds = MenuBarItemScanner.liveBounds(for: windowID) else {
+            completion(false)
+            return
+        }
+
+        // Reject off-screen coordinates; caller must expand dividers first.
+        guard liveBounds.origin.x >= 0 else {
+            completion(false)
+            return
+        }
+
+        let startX = Double(liveBounds.midX)
+        let startY = max(12.0, Double(liveBounds.midY))
 
         let targetX: Double
         switch targetSection {
         case .alwaysHidden:
-            targetX = max(40.0, alwaysHiddenDividerX - 24.0)
+            targetX = max(40.0, Double(alwaysHiddenDividerFrame.minX) - 14.0)
         case .hidden:
-            targetX = (alwaysHiddenDividerX + hiddenDividerX) / 2.0
+            let gap = Double(hiddenDividerFrame.minX - alwaysHiddenDividerFrame.maxX)
+            if gap >= 8 {
+                targetX = Double(alwaysHiddenDividerFrame.maxX) + gap / 2.0
+            } else {
+                targetX = Double(hiddenDividerFrame.minX) - 6.0
+            }
         case .visible:
-            targetX = hiddenDividerX + 28.0
+            targetX = Double(hiddenDividerFrame.maxX) + 14.0
         }
 
-        guard abs(targetX - startX) > 6 else { return true }
+        if abs(targetX - startX) <= 4 {
+            completion(true)
+            return
+        }
 
         let startPoint = CGPoint(x: startX, y: startY)
         let endPoint = CGPoint(x: targetX, y: startY)
+        let savedCursor = CGEvent(source: nil)?.location
 
-        guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: startPoint, mouseButton: .left),
-              let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: endPoint, mouseButton: .left),
-              let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: endPoint, mouseButton: .left) else {
-            return false
+        DispatchQueue.global(qos: .userInteractive).async {
+            let source = CGEventSource(stateID: .hidSystemState)
+
+            // 1. Move cursor onto the target menu bar icon
+            CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: startPoint, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            usleep(20_000)
+
+            // 2. Press physical Command modifier
+            if let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: Self.commandKeyCode, keyDown: true) {
+                cmdDown.flags = .maskCommand
+                cmdDown.post(tap: .cghidEventTap)
+            }
+            usleep(25_000)
+
+            // 3. Mouse down with Command held
+            if let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: startPoint, mouseButton: .left) {
+                down.flags = .maskCommand
+                down.post(tap: .cghidEventTap)
+            }
+            usleep(35_000)
+
+            // 4. Smooth incremental drag steps so macOS menu bar reorder recognizer engages
+            let steps = 14
+            for step in 1...steps {
+                let t = Double(step) / Double(steps)
+                let x = startX + (targetX - startX) * t
+                let point = CGPoint(x: x, y: startY)
+                if let drag = CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left) {
+                    drag.flags = .maskCommand
+                    drag.post(tap: .cghidEventTap)
+                }
+                usleep(12_000)
+            }
+
+            usleep(25_000)
+
+            // 5. Drop icon and release Command
+            if let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: endPoint, mouseButton: .left) {
+                up.flags = .maskCommand
+                up.post(tap: .cghidEventTap)
+            }
+            usleep(20_000)
+
+            if let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: Self.commandKeyCode, keyDown: false) {
+                cmdUp.post(tap: .cghidEventTap)
+            }
+
+            // 6. Restore user's cursor position
+            if let savedCursor {
+                usleep(20_000)
+                CGWarpMouseCursorPosition(savedCursor)
+            }
+
+            DispatchQueue.main.async {
+                completion(true)
+            }
         }
-
-        down.flags = .maskCommand
-        drag.flags = .maskCommand
-        up.flags = .maskCommand
-
-        down.post(tap: .cghidEventTap)
-        usleep(40_000)
-        drag.post(tap: .cghidEventTap)
-        usleep(40_000)
-        up.post(tap: .cghidEventTap)
-        return true
     }
 }

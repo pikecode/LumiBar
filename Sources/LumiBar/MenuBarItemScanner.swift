@@ -19,6 +19,22 @@ final class MenuBarItemScanner {
         return .visible
     }
 
+    /// Looks up the live CGWindow bounds (top-left global coordinates) for a specific status item window.
+    static func liveBounds(for windowID: UInt32) -> CGRect? {
+        guard let windowList = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        for info in windowList {
+            guard let id = info[kCGWindowNumber as String] as? UInt32, id == windowID,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
+                continue
+            }
+            return bounds
+        }
+        return nil
+    }
+
     /// Scans current menu bar status items from WindowServer.
     func scanItems(
         hiddenDividerX: Double?,
