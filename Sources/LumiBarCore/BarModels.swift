@@ -1,0 +1,122 @@
+import Foundation
+
+/// Menu bar section partition determined by divider positions.
+public enum BarSection: String, Codable, CaseIterable, Sendable, Equatable {
+    /// Always visible on the right side of the menu bar.
+    case visible
+    /// Collapsed during normal use; shown inline on expand or in the floating bar.
+    case hidden
+    /// Hidden even when expanded; only accessible via Option-expand or global search.
+    case alwaysHidden
+}
+
+/// How hidden items are presented when expanded.
+public enum BarDisplayMode: String, Codable, CaseIterable, Sendable, Equatable {
+    /// Uses floating bar on notched screens and inline expansion on unnotched screens.
+    case auto
+    /// Always expands inline in the system menu bar.
+    case inline
+    /// Always opens the floating frosted-glass bar below the menu bar.
+    case floatingBar
+}
+
+/// Auto-collapse timeout presets after expanding hidden items.
+public enum AutoCollapseDelay: String, Codable, CaseIterable, Sendable, Equatable {
+    case seconds3
+    case seconds5
+    case seconds10
+    case manual
+
+    public var timeInterval: TimeInterval? {
+        switch self {
+        case .seconds3: return 3
+        case .seconds5: return 5
+        case .seconds10: return 10
+        case .manual: return nil
+        }
+    }
+}
+
+/// Deterministic runtime phase of the menu bar controller.
+public enum BarPhase: String, Codable, Sendable, Equatable {
+    case collapsed
+    case expandedInline
+    case expandedFloatingBar
+    case expandedAlwaysHidden
+}
+
+/// Snapshot of macOS TCC permissions relevant to LumiBar.
+public struct PermissionSnapshot: Codable, Equatable, Sendable {
+    public var accessibilityGranted: Bool
+    public var screenRecordingGranted: Bool
+
+    public init(accessibilityGranted: Bool, screenRecordingGranted: Bool) {
+        self.accessibilityGranted = accessibilityGranted
+        self.screenRecordingGranted = screenRecordingGranted
+    }
+
+    /// Floating bar requires screen recording to render hidden item thumbnails.
+    public var canUseFloatingBar: Bool {
+        screenRecordingGranted
+    }
+
+    /// Programmatic AXPress / click forwarding benefits from Accessibility permission.
+    public var canUseClickForwarding: Bool {
+        accessibilityGranted
+    }
+}
+
+/// Pure-data descriptor of a discovered menu bar status item.
+public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let ownerName: String
+    public let bundleIdentifier: String?
+    public let title: String?
+    public let windowID: UInt32
+    public let frameX: Double
+    public let frameY: Double
+    public let frameWidth: Double
+    public let frameHeight: Double
+    public let section: BarSection
+    public let isSystemItem: Bool
+
+    public init(
+        id: String,
+        ownerName: String,
+        bundleIdentifier: String? = nil,
+        title: String? = nil,
+        windowID: UInt32,
+        frameX: Double,
+        frameY: Double,
+        frameWidth: Double,
+        frameHeight: Double,
+        section: BarSection,
+        isSystemItem: Bool = false
+    ) {
+        self.id = id
+        self.ownerName = ownerName
+        self.bundleIdentifier = bundleIdentifier
+        self.title = title
+        self.windowID = windowID
+        self.frameX = frameX
+        self.frameY = frameY
+        self.frameWidth = frameWidth
+        self.frameHeight = frameHeight
+        self.section = section
+        self.isSystemItem = isSystemItem
+    }
+
+    /// Human-friendly display label preferring ownerName, falling back to title or bundle ID.
+    public var displayName: String {
+        if !ownerName.isEmpty {
+            if let title, !title.isEmpty, title != ownerName {
+                return "\(ownerName) — \(title)"
+            }
+            return ownerName
+        }
+        if let title, !title.isEmpty {
+            return title
+        }
+        return bundleIdentifier ?? "Unknown Item"
+    }
+}
