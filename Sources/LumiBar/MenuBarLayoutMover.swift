@@ -111,8 +111,17 @@ final class MenuBarLayoutMover {
                 CGWarpMouseCursorPosition(savedCursor)
             }
 
+            // 7. Verify whether macOS actually moved the item (some system items like Control Center are locked)
+            usleep(60_000)
+            let moved: Bool
+            if let afterBounds = MenuBarItemScanner.liveBounds(for: windowID) {
+                moved = abs(Double(afterBounds.midX) - startX) >= 4.0
+            } else {
+                moved = true
+            }
+
             DispatchQueue.main.async {
-                completion(true)
+                completion(moved)
             }
         }
     }

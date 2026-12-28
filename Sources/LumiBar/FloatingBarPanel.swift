@@ -8,7 +8,7 @@ enum FloatingBarLayout {
     static let horizontalPadding: CGFloat = 12
     static let verticalPadding: CGFloat = 8
     static let barHeight: CGFloat = 48
-    static let minWidth: CGFloat = 140
+    static let minWidth: CGFloat = 180
     static let topGapBelowMenuBar: CGFloat = 6
 
     static func computePanelFrame(
@@ -18,7 +18,7 @@ enum FloatingBarLayout {
         anchorRect: NSRect?
     ) -> NSRect {
         let count = max(1, itemCount)
-        let contentWidth = CGFloat(count) * itemSlotSize + CGFloat(max(0, count - 1)) * itemSpacing
+        let contentWidth = CGFloat(count) * itemSlotSize + CGFloat(max(0, count - 1)) * itemSpacing + 40
         let maxAllowedWidth = max(minWidth, visibleFrame.width - 24)
         let width = min(max(contentWidth + horizontalPadding * 2, minWidth), maxAllowedWidth)
 
@@ -34,19 +34,22 @@ enum FloatingBarLayout {
     }
 }
 
-/// Native frosted-glass floating bar displayed below the menu bar on notched displays (or when forced).
+/// Native frosted-glass floating bar displayed below the menu bar.
 final class FloatingBarPanel: NSPanel {
     var onItemClicked: ((BarItemDescriptor) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
+    var onOpenLayoutSettings: (() -> Void)?
+    var onMoveToVisible: ((BarItemDescriptor) -> Void)?
 
     private let visualEffectView = NSVisualEffectView()
     private let stackView = NSStackView()
-    private let emptyLabel = NSTextField(labelWithString: "")
+    private let emptyButton = NSButton(title: "", target: nil, action: nil)
     private var trackingArea: NSTrackingArea?
+    private var activeLanguage: AppLanguage = .system
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 220, height: FloatingBarLayout.barHeight),
+            contentRect: NSRect(x: 0, y: 0, width: 240, height: FloatingBarLayout.barHeight),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -75,20 +78,23 @@ final class FloatingBarPanel: NSPanel {
         stackView.spacing = FloatingBarLayout.itemSpacing
         stackView.translatesAutoresizingMaskIntoConstraints = false
 
-        emptyLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        emptyLabel.textColor = .secondaryLabelColor
-        emptyLabel.alignment = .center
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        emptyLabel.isHidden = true
+        emptyButton.bezelStyle = .recessed
+        emptyButton.isBordered = false
+        emptyButton.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        emptyButton.contentTintColor = .controlAccentColor
+        emptyButton.target = self
+        emptyButton.action = #selector(openLayoutSettingsClicked)
+        emptyButton.translatesAutoresizingMaskIntoConstraints = false
+        emptyButton.isHidden = true
 
         visualEffectView.addSubview(stackView)
-        visualEffectView.addSubview(emptyLabel)
+        visualEffectView.addSubview(emptyButton)
 
         NSLayoutConstraint.activate([
             stackView.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
             stackView.centerYAnchor.constraint(equalTo: visualEffectView.centerYAnchor),
-            emptyLabel.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: visualEffectView.centerYAnchor)
+            emptyButton.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
+            emptyButton.centerYAnchor.constraint(equalTo: visualEffectView.centerYAnchor)
         ])
 
         contentView = visualEffectView
@@ -126,32 +132,65 @@ final class FloatingBarPanel: NSPanel {
         anchorRect: NSRect?,
         language: AppLanguage
     ) {
+        self.activeLanguage = language
         stackView.arrangedSubviews.forEach {
             stackView.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
 
         if items.isEmpty {
-            emptyLabel.stringValue = L10n.text(
-                zh: "暂无隐藏图标（⌘拖动图标到 | 左侧）",
-                en: "No hidden items (⌘-drag icons left of |)",
+            emptyButton.title = L10n.text(
+                zh: "暂无隐藏图标 · 点此打开「菜单栏布局」设置 →",
+                en: "No hidden items · Configure in Menu Bar Layout →",
                 language: language
             )
-            emptyLabel.isHidden = false
+            emptyButton.isHidden = false
         } else {
-            emptyLabel.isHidden = true
+            emptyButton.isHidden = true
             for item in items {
-                let button = FloatingItemButton(item: item, image: icons[item.id] ?? fallbackIcon(for: item)) { [weak self] clicked in
-                    self?.onItemClicked?(clicked)
-                }
+                let button = FloatingItemButton(
+                    item: item,
+                    image: icons[item.id] ?? fallbackIcon(for: item),
+                    language: language,
+                    onClick: { [weak self] clicked in
+                        self?.onItemClicked?(clicked)
+                    },
+                    onMoveToVisible: { [weak self] target in
+                        self?.onMoveToVisible?(target)
+                    }
+                )
                 stackView.addArrangedSubview(button)
             }
+
+            let divider = NSBox()
+            divider.boxType = .separator
+            divider.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                divider.widthAnchor.constraint(equalToConstant: 1),
+                divider.heightAnchor.constraint(equalToConstant: 20)
+            ])
+            stackView.addArrangedSubview(divider)
+
+            let gearButton = NSButton(
+                image: NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Layout Settings") ?? NSImage(),
+                target: self,
+                action: #selector(openLayoutSettingsClicked)
+            )
+            gearButton.isBordered = false
+            gearButton.contentTintColor = .secondaryLabelColor
+            gearButton.toolTip = L10n.text(zh: "菜单栏布局设置", en: "Menu Bar Layout Settings", language: language)
+            gearButton.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                gearButton.widthAnchor.constraint(equalToConstant: 28),
+                gearButton.heightAnchor.constraint(equalToConstant: 28)
+            ])
+            stackView.addArrangedSubview(gearButton)
         }
 
         let targetScreen = screen ?? NSScreen.main
         if let targetScreen {
             let panelFrame = FloatingBarLayout.computePanelFrame(
-                itemCount: items.isEmpty ? 4 : items.count,
+                itemCount: items.isEmpty ? 6 : items.count,
                 screenFrame: targetScreen.frame,
                 visibleFrame: targetScreen.visibleFrame,
                 anchorRect: anchorRect
@@ -177,6 +216,11 @@ final class FloatingBarPanel: NSPanel {
         })
     }
 
+    @objc private func openLayoutSettingsClicked() {
+        hideBar()
+        onOpenLayoutSettings?()
+    }
+
     private func fallbackIcon(for item: BarItemDescriptor) -> NSImage {
         if let bundleID = item.bundleIdentifier,
            let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
@@ -189,11 +233,21 @@ final class FloatingBarPanel: NSPanel {
 
 private final class FloatingItemButton: NSButton {
     private let item: BarItemDescriptor
+    private let language: AppLanguage
     private let onClick: (BarItemDescriptor) -> Void
+    private let onMoveToVisible: (BarItemDescriptor) -> Void
 
-    init(item: BarItemDescriptor, image: NSImage, onClick: @escaping (BarItemDescriptor) -> Void) {
+    init(
+        item: BarItemDescriptor,
+        image: NSImage,
+        language: AppLanguage,
+        onClick: @escaping (BarItemDescriptor) -> Void,
+        onMoveToVisible: @escaping (BarItemDescriptor) -> Void
+    ) {
         self.item = item
+        self.language = language
         self.onClick = onClick
+        self.onMoveToVisible = onMoveToVisible
         super.init(frame: NSRect(x: 0, y: 0, width: FloatingBarLayout.itemSlotSize, height: FloatingBarLayout.itemSlotSize))
 
         self.image = image
@@ -228,15 +282,34 @@ private final class FloatingItemButton: NSButton {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.1
+            self.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        layer?.backgroundColor = NSColor.clear.cgColor
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.1
+            self.layer?.backgroundColor = NSColor.clear.cgColor
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let menu = NSMenu()
+        let title = L10n.text(zh: "移回常驻显示区", en: "Move Back to Visible", language: language)
+        let menuItem = NSMenuItem(title: title, action: #selector(handleMoveToVisible), keyEquivalent: "")
+        menuItem.target = self
+        menu.addItem(menuItem)
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
     @objc private func handleTap() {
         onClick(item)
+    }
+
+    @objc private func handleMoveToVisible() {
+        onMoveToVisible(item)
     }
 }

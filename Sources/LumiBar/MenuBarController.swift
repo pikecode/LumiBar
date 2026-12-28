@@ -1,7 +1,7 @@
 import AppKit
 import LumiBarCore
 
-/// Manages the three native NSStatusItem controls (main toggle + hidden & always-hidden dividers).
+/// Manages the three native NSStatusItem controls, click-outside dismissal, and optional hover-to-expand.
 final class MenuBarController: NSObject {
     private let engine: BarLayoutEngine
     private let permissionManager: PermissionManager
@@ -13,6 +13,9 @@ final class MenuBarController: NSObject {
 
     private var flagsMonitor: Any?
     private var localFlagsMonitor: Any?
+    private var outsideClickMonitor: Any?
+    private var hoverMonitor: Any?
+    private var hoverDwellWorkItem: DispatchWorkItem?
     private var autoCollapseTimer: Timer?
     private var screenObserver: NSObjectProtocol?
 
@@ -20,6 +23,7 @@ final class MenuBarController: NSObject {
     var onOpenSearchRequested: (() -> Void)?
     var onOpenSettingsRequested: (() -> Void)?
     var onCheckUpdatesRequested: (() -> Void)?
+    var floatingBarFrameProvider: (() -> NSRect?)?
 
     override init() {
         fatalError("Use init(engine:permissionManager:settingsProvider:)")
@@ -43,6 +47,7 @@ final class MenuBarController: NSObject {
 
         configureStatusItems()
         installMonitors()
+        updateHoverMonitor()
         updateMainIcon()
 
         // Allow macOS to lay out the three items right-to-left before collapsing dividers,
@@ -55,8 +60,11 @@ final class MenuBarController: NSObject {
 
     deinit {
         autoCollapseTimer?.invalidate()
+        hoverDwellWorkItem?.cancel()
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
         if let localFlagsMonitor { NSEvent.removeMonitor(localFlagsMonitor) }
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        if let hoverMonitor { NSEvent.removeMonitor(hoverMonitor) }
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
     }
 
@@ -100,6 +108,7 @@ final class MenuBarController: NSObject {
     }
 
     func refreshScreenConfiguration() {
+        updateHoverMonitor()
         engine.screenConfigurationChanged(
             hasNotch: currentScreenHasNotch(),
             permissions: permissionManager.currentSnapshot(),
@@ -150,8 +159,6 @@ final class MenuBarController: NSObject {
     }
 
     /// Returns `minX` of both dividers in screen coordinates.
-    /// Using `minX` works identically across collapsed, expandedInline, and expandedAlwaysHidden phases
-    /// because `alwaysHiddenDivider` stays compact (22pt) when collapsed.
     func dividerPositionsOnScreen() -> (hiddenX: Double?, alwaysHiddenX: Double?) {
         let hiddenX = hiddenDividerItem.button?.window.map { Double($0.frame.minX) }
         let alwaysX = alwaysHiddenDividerItem.button?.window.map { Double($0.frame.minX) }
@@ -161,8 +168,6 @@ final class MenuBarController: NSObject {
     // MARK: - Private Setup
 
     private func configureStatusItems() {
-        // Keep autosaveName only on mainControlItem; dividers must not persist Preferred Position
-        // because expanding their length to 10000 causes macOS to invert saved ordering on relaunch.
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
         defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
@@ -175,8 +180,8 @@ final class MenuBarController: NSObject {
             button.toolTip = "LumiBar"
         }
 
-        configureDividerButton(hiddenDividerItem.button, symbol: "|", tooltip: "LumiBar Hidden Divider (⌘-drag icons)")
-        configureDividerButton(alwaysHiddenDividerItem.button, symbol: "•", tooltip: "LumiBar Always-Hidden Divider (⌘-drag icons)")
+        configureDividerButton(hiddenDividerItem.button, symbol: "│", tooltip: "LumiBar Hidden Divider")
+        configureDividerButton(alwaysHiddenDividerItem.button, symbol: "·", tooltip: "LumiBar Always-Hidden Divider")
     }
 
     private func ensureMainControlIsRightmost() {
@@ -196,15 +201,23 @@ final class MenuBarController: NSObject {
     private func configureDividerButton(_ button: NSStatusBarButton?, symbol: String, tooltip: String) {
         guard let button else { return }
         button.title = symbol
-        button.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        button.font = NSFont.systemFont(ofSize: 12, weight: .light)
         button.appearsDisabled = true
         button.toolTip = tooltip
+        button.target = self
+        button.action = #selector(handleDividerClick(_:))
+        button.sendAction(on: [.rightMouseUp])
     }
 
     private func installMonitors() {
         let handleFlags: (NSEvent) -> Void = { [weak self] event in
             guard let self else { return }
             let optionPressed = event.modifierFlags.contains(.option)
+            // Only trigger Option-key peek when cursor is in the top menu bar strip,
+            // so normal Option typing in editors/terminals never flashes the menu bar.
+            if optionPressed && !self.isCursorInMenuBar() {
+                return
+            }
             let previousPhase = self.engine.state.phase
             self.engine.optionKeyChanged(isPressed: optionPressed, settings: self.settingsProvider())
             if self.engine.state.phase != previousPhase {
@@ -227,6 +240,74 @@ final class MenuBarController: NSObject {
         }
     }
 
+    private func updateHoverMonitor() {
+        let enabled = settingsProvider().expandOnHover
+        if !enabled {
+            hoverDwellWorkItem?.cancel()
+            hoverDwellWorkItem = nil
+            if let hoverMonitor {
+                NSEvent.removeMonitor(hoverMonitor)
+                self.hoverMonitor = nil
+            }
+            return
+        }
+
+        guard hoverMonitor == nil else { return }
+        hoverMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            self?.handleHoverMouseMoved()
+        }
+    }
+
+    private func handleHoverMouseMoved() {
+        guard engine.state.phase == .collapsed else { return }
+        if isCursorInMenuBar() {
+            if hoverDwellWorkItem == nil {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.engine.state.phase == .collapsed, self.isCursorInMenuBar() else { return }
+                    self.hoverDwellWorkItem = nil
+                    self.toggleExpand()
+                }
+                hoverDwellWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+            }
+        } else {
+            hoverDwellWorkItem?.cancel()
+            hoverDwellWorkItem = nil
+        }
+    }
+
+    private func isCursorInMenuBar() -> Bool {
+        let loc = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(loc, $0.frame, false) }) ?? NSScreen.main else {
+            return false
+        }
+        let menuBarHeight = max(28.0, screen.frame.maxY - screen.visibleFrame.maxY + 4.0)
+        return loc.y >= screen.frame.maxY - menuBarHeight
+    }
+
+    private func updateOutsideClickMonitor() {
+        let shouldMonitor = engine.state.phase != .collapsed && !engine.state.isEditingDividers
+        if !shouldMonitor {
+            if let outsideClickMonitor {
+                NSEvent.removeMonitor(outsideClickMonitor)
+                self.outsideClickMonitor = nil
+            }
+            return
+        }
+
+        guard outsideClickMonitor == nil else { return }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self else { return }
+            let loc = NSEvent.mouseLocation
+            if self.isCursorInMenuBar() { return }
+            if let floatingFrame = self.floatingBarFrameProvider?(),
+               NSMouseInRect(loc, floatingFrame, false) {
+                return
+            }
+            self.collapse()
+        }
+    }
+
     @objc private func handleMainButtonClick(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else {
             toggleExpand()
@@ -245,10 +326,15 @@ final class MenuBarController: NSObject {
         }
     }
 
+    @objc private func handleDividerClick(_ sender: NSStatusBarButton) {
+        showContextMenu()
+    }
+
     private func applyCurrentEngineState() {
         syncDividerWidths()
         updateMainIcon()
         updateAutoCollapseTimer()
+        updateOutsideClickMonitor()
         onPhaseChanged?(engine.state.phase)
     }
 
@@ -305,19 +391,19 @@ final class MenuBarController: NSObject {
         alwaysItem.target = self
         menu.addItem(alwaysItem)
 
-        let arrangeTitle = L10n.text(zh: "调整图标分区（显示 | • 分隔符）", en: "Arrange Icons (Show | • Dividers)", language: lang)
+        let arrangeTitle = L10n.text(zh: "手动排列模式（展开 │ · 分隔符）", en: "Manual Arrange (Show │ · Dividers)", language: lang)
         let arrangeItem = NSMenuItem(title: arrangeTitle, action: #selector(menuArrangeIcons), keyEquivalent: "")
         arrangeItem.target = self
         menu.addItem(arrangeItem)
 
-        let searchTitle = L10n.text(zh: "搜索隐藏图标...", en: "Search Hidden Items...", language: lang)
+        let searchTitle = L10n.text(zh: "搜索菜单栏图标 (\(settings.searchShortcut.displayString))", en: "Search Menu Bar (\(settings.searchShortcut.displayString))", language: lang)
         let searchItem = NSMenuItem(title: searchTitle, action: #selector(menuOpenSearch), keyEquivalent: "")
         searchItem.target = self
         menu.addItem(searchItem)
 
         menu.addItem(.separator())
 
-        let settingsTitle = L10n.text(zh: "设置...", en: "Settings...", language: lang)
+        let settingsTitle = L10n.text(zh: "设置与菜单栏布局...", en: "Settings & Layout...", language: lang)
         let settingsItem = NSMenuItem(title: settingsTitle, action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)

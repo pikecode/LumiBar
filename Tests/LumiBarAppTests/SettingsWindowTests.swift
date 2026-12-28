@@ -25,20 +25,18 @@ final class SettingsWindowTests: XCTestCase {
             updateChecker: UpdateChecker()
         )
 
-        XCTAssertEqual(window.tabView.tabViewItems.count, 4)
-        XCTAssertEqual(window.tabView.tabViewItems[0].label, "Layout & Bar")
+        XCTAssertEqual(window.tabView.tabViewItems.count, 3)
+        XCTAssertEqual(window.tabView.tabViewItems[0].label, "General")
         XCTAssertEqual(window.tabView.tabViewItems[1].label, "Menu Bar Layout")
-        XCTAssertEqual(window.tabView.tabViewItems[2].label, "Spacing")
-        XCTAssertEqual(window.tabView.tabViewItems[3].label, "General")
+        XCTAssertEqual(window.tabView.tabViewItems[2].label, "Shortcuts & Privacy")
 
         settings.language = .zhHans
         store.save(settings)
         window.reloadFromState()
 
-        XCTAssertEqual(window.tabView.tabViewItems[0].label, "收纳与悬浮条")
+        XCTAssertEqual(window.tabView.tabViewItems[0].label, "通用设置")
         XCTAssertEqual(window.tabView.tabViewItems[1].label, "菜单栏布局")
-        XCTAssertEqual(window.tabView.tabViewItems[2].label, "外观与间距")
-        XCTAssertEqual(window.tabView.tabViewItems[3].label, "通用与权限")
+        XCTAssertEqual(window.tabView.tabViewItems[2].label, "快捷键与权限")
     }
 
     func testSearchPaletteWindowInitializesAndFiltersItems() {

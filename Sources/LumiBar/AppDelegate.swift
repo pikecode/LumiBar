@@ -46,8 +46,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.handlePhaseChange(phase)
         }
 
+        controller.floatingBarFrameProvider = { [weak self] in
+            guard let self, self.floatingBarPanel.isVisible else { return nil }
+            return self.floatingBarPanel.frame
+        }
+
         floatingBarPanel.onHoverChanged = { [weak self] hovering in
             self?.menuBarController?.setHovering(hovering)
+        }
+
+        floatingBarPanel.onOpenLayoutSettings = { [weak self] in
+            self?.menuBarController?.collapse()
+            self?.presentSettingsWindow(selectingPane: 1)
+        }
+
+        floatingBarPanel.onMoveToVisible = { [weak self] item in
+            guard let self else { return }
+            self.moveMenuBarItem(item, to: .visible) { _ in }
         }
 
         floatingBarPanel.onItemClicked = { [weak self] item in
@@ -180,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func presentSettingsWindow() {
+    private func presentSettingsWindow(selectingPane: Int? = nil) {
         if settingsWindow == nil {
             let window = SettingsWindow(
                 settingsStore: settingsStore,
@@ -193,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.hotkeyManager.register(settings: settings)
                 self?.menuBarController?.refreshScreenConfiguration()
             }
-            window.onSpacingApplied = { [weak self] preset in
+            window.onSpacingApplied = { [weak self] _ in
                 guard let self else { return }
                 let lang = self.settingsStore.load().language
                 let msg = L10n.text(
@@ -205,6 +220,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             window.onStatusMessage = { [weak self] msg in
                 self?.toast.show(message: msg)
+            }
+            window.onToggleArrangeMode = { [weak self] in
+                self?.menuBarController?.toggleArrangeMode()
             }
             window.onRequestMenuBarItems = { [weak self] completion in
                 guard let self, let controller = self.menuBarController else {
@@ -223,50 +241,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             window.onMoveMenuBarItem = { [weak self] item, targetSection, completion in
-                guard let self, let controller = self.menuBarController else {
-                    completion(false)
-                    return
-                }
-                let lang = self.settingsStore.load().language
-                if !self.permissionManager.isAccessibilityGranted() {
-                    self.toast.show(
-                        message: L10n.text(
-                            zh: "尚未授权「辅助功能」，无法自动移动图标（请点击下方授权按钮或按住 ⌘ 手动拖动）",
-                            en: "Grant Accessibility first to auto-move icons (or ⌘-drag manually in the menu bar)",
-                            language: lang
-                        ),
-                        duration: 3.0
-                    )
-                    completion(false)
-                    return
-                }
-                controller.expandInlineForEditing()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-                    let frames = controller.dividerFramesOnScreen()
-                    guard let hiddenFrame = frames.hiddenFrame,
-                          let alwaysFrame = frames.alwaysHiddenFrame else {
-                        controller.collapse()
-                        completion(false)
-                        return
-                    }
-                    self.layoutMover.moveItem(
-                        windowID: item.windowID,
-                        to: targetSection,
-                        hiddenDividerFrame: hiddenFrame,
-                        alwaysHiddenDividerFrame: alwaysFrame
-                    ) { success in
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                            controller.collapse()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                completion(success)
-                            }
-                        }
-                    }
-                }
+                self?.moveMenuBarItem(item, to: targetSection, completion: completion)
             }
             self.settingsWindow = window
         }
-        settingsWindow?.present()
+        settingsWindow?.present(selectingPane: selectingPane)
+    }
+
+    private func moveMenuBarItem(
+        _ item: BarItemDescriptor,
+        to targetSection: BarSection,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let controller = menuBarController else {
+            completion(false)
+            return
+        }
+        let lang = settingsStore.load().language
+        if !permissionManager.isAccessibilityGranted() {
+            toast.show(
+                message: L10n.text(
+                    zh: "尚未授权「辅助功能」，无法自动移动图标（请点击上方授权按钮）",
+                    en: "Grant Accessibility first to move icons automatically",
+                    language: lang
+                ),
+                duration: 2.8
+            )
+            completion(false)
+            return
+        }
+        controller.expandInlineForEditing()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            let frames = controller.dividerFramesOnScreen()
+            guard let hiddenFrame = frames.hiddenFrame,
+                  let alwaysFrame = frames.alwaysHiddenFrame else {
+                controller.collapse()
+                completion(false)
+                return
+            }
+            self.layoutMover.moveItem(
+                windowID: item.windowID,
+                to: targetSection,
+                hiddenDividerFrame: hiddenFrame,
+                alwaysHiddenDividerFrame: alwaysFrame
+            ) { success in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    controller.collapse()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        completion(success)
+                    }
+                }
+            }
+        }
     }
 
     private func registerHotkeys() {
