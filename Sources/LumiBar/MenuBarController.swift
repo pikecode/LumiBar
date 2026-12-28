@@ -76,6 +76,15 @@ final class MenuBarController: NSObject {
         applyCurrentEngineState()
     }
 
+    func expandInlineForEditing() {
+        if engine.state.phase == .expandedAlwaysHidden {
+            engine.collapse()
+        } else {
+            engine.expandInlineForEditing()
+        }
+        applyCurrentEngineState()
+    }
+
     func collapse() {
         engine.collapse()
         applyCurrentEngineState()
@@ -279,6 +288,11 @@ final class MenuBarController: NSObject {
         alwaysItem.target = self
         menu.addItem(alwaysItem)
 
+        let arrangeTitle = L10n.text(zh: "调整图标分区（显示 | • 分隔符）", en: "Arrange Icons (Show | • Dividers)", language: lang)
+        let arrangeItem = NSMenuItem(title: arrangeTitle, action: #selector(menuArrangeIcons), keyEquivalent: "")
+        arrangeItem.target = self
+        menu.addItem(arrangeItem)
+
         let searchTitle = L10n.text(zh: "搜索隐藏图标...", en: "Search Hidden Items...", language: lang)
         let searchItem = NSMenuItem(title: searchTitle, action: #selector(menuOpenSearch), keyEquivalent: "")
         searchItem.target = self
@@ -310,6 +324,7 @@ final class MenuBarController: NSObject {
 
     @objc private func menuToggleExpand() { toggleExpand() }
     @objc private func menuToggleAlwaysHidden() { toggleAlwaysHidden() }
+    @objc private func menuArrangeIcons() { expandInlineForEditing() }
     @objc private func menuOpenSearch() { onOpenSearchRequested?() }
     @objc private func menuOpenSettings() { onOpenSettingsRequested?() }
     @objc private func menuCheckUpdates() { onCheckUpdatesRequested?() }

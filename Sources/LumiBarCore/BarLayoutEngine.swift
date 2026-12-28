@@ -20,6 +20,7 @@ public final class BarLayoutEngine {
         public var isHovering: Bool
         public var elapsedSinceExpand: TimeInterval
         public var openedByOptionKey: Bool
+        public var isEditingDividers: Bool
         public var isSearchOpen: Bool
 
         public init(
@@ -27,12 +28,14 @@ public final class BarLayoutEngine {
             isHovering: Bool = false,
             elapsedSinceExpand: TimeInterval = 0,
             openedByOptionKey: Bool = false,
+            isEditingDividers: Bool = false,
             isSearchOpen: Bool = false
         ) {
             self.phase = phase
             self.isHovering = isHovering
             self.elapsedSinceExpand = elapsedSinceExpand
             self.openedByOptionKey = openedByOptionKey
+            self.isEditingDividers = isEditingDividers
             self.isSearchOpen = isSearchOpen
         }
     }
@@ -117,6 +120,7 @@ public final class BarLayoutEngine {
         state.elapsedSinceExpand = 0
         state.isHovering = false
         state.openedByOptionKey = false
+        state.isEditingDividers = false
     }
 
     public func toggleAlwaysHidden() {
@@ -126,7 +130,16 @@ public final class BarLayoutEngine {
             state.phase = .expandedAlwaysHidden
             state.elapsedSinceExpand = 0
             state.openedByOptionKey = false
+            state.isEditingDividers = false
         }
+    }
+
+    /// Expands both dividers inline in the menu bar (even on notched screens) so the user can ⌘-drag icons.
+    public func expandInlineForEditing() {
+        state.phase = .expandedAlwaysHidden
+        state.elapsedSinceExpand = 0
+        state.openedByOptionKey = false
+        state.isEditingDividers = true
     }
 
     public func optionKeyChanged(isPressed: Bool, settings: BarSettings) {
@@ -153,6 +166,7 @@ public final class BarLayoutEngine {
         guard state.phase != .collapsed else { return }
         guard !state.isHovering else { return }
         guard !state.openedByOptionKey else { return }
+        guard !state.isEditingDividers else { return }
         guard let limit = settings.autoCollapseDelay.timeInterval else { return }
 
         state.elapsedSinceExpand += max(0, elapsed)
