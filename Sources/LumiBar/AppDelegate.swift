@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let spacingManager = SpacingManager()
     private let launchAtLoginManager = LaunchAtLoginManager()
     private let updateChecker = UpdateChecker()
+    private let layoutMover = MenuBarLayoutMover()
 
     private var menuBarController: MenuBarController?
     private var settingsWindow: SettingsWindow?
@@ -202,6 +203,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             window.onStatusMessage = { [weak self] msg in
                 self?.toast.show(message: msg)
+            }
+            window.onRequestMenuBarItems = { [weak self] completion in
+                guard let self, let controller = self.menuBarController else {
+                    completion([], [:])
+                    return
+                }
+                let dividers = controller.dividerPositionsOnScreen()
+                let items = self.scanner.scanItems(
+                    hiddenDividerX: dividers.hiddenX,
+                    alwaysHiddenDividerX: dividers.alwaysHiddenX
+                )
+                Task { @MainActor in
+                    let icons = await self.capturer.captureIcons(for: items)
+                    completion(items, icons)
+                }
+            }
+            window.onMoveMenuBarItem = { [weak self] item, targetSection in
+                guard let self, let controller = self.menuBarController else { return }
+                let lang = self.settingsStore.load().language
+                if !self.permissionManager.isAccessibilityGranted() {
+                    _ = self.permissionManager.requestAccessibilityPrompt()
+                    self.toast.show(
+                        message: L10n.text(
+                            zh: "需要辅助功能权限才能自动移动图标，或请按住 ⌘ 手动拖动",
+                            en: "Grant Accessibility to auto-move icons, or ⌘-drag in the menu bar",
+                            language: lang
+                        ),
+                        duration: 2.5
+                    )
+                    return
+                }
+                controller.expandInlineForEditing()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    let dividers = controller.dividerPositionsOnScreen()
+                    if let hiddenX = dividers.hiddenX, let alwaysX = dividers.alwaysHiddenX {
+                        _ = self.layoutMover.moveItem(
+                            item,
+                            to: targetSection,
+                            hiddenDividerX: hiddenX,
+                            alwaysHiddenDividerX: alwaysX
+                        )
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        controller.collapse()
+                    }
+                }
             }
             self.settingsWindow = window
         }

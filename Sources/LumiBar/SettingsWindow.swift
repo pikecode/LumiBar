@@ -1,8 +1,8 @@
 import AppKit
 import LumiBarCore
 
-/// Minimal 3-tab native Settings window (Layout & Floating Bar / Appearance & Spacing / General & Permissions).
-final class SettingsWindow: NSWindow {
+/// Minimal 4-tab native Settings window (Layout & Floating Bar / Menu Bar Layout / Spacing / General & Permissions).
+final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate {
     private let settingsStore: BarSettingsStore
     private let permissionManager: PermissionManager
     private let spacingManager: SpacingManager
@@ -12,6 +12,8 @@ final class SettingsWindow: NSWindow {
     var onSettingsChanged: ((BarSettings) -> Void)?
     var onSpacingApplied: ((MenuBarSpacingPreset) -> Void)?
     var onStatusMessage: ((String) -> Void)?
+    var onRequestMenuBarItems: ((@escaping ([BarItemDescriptor], [String: NSImage]) -> Void) -> Void)?
+    var onMoveMenuBarItem: ((BarItemDescriptor, BarSection) -> Void)?
 
     let tabView = NSTabView()
 
@@ -21,12 +23,20 @@ final class SettingsWindow: NSWindow {
     private let optionPeekCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let shortcutInfoLabel = NSTextField(labelWithString: "")
 
-    // Tab 2 controls
+    // Tab 2 (Menu Bar Layout) controls
+    private let layoutTableView = NSTableView()
+    private let layoutScrollView = NSScrollView()
+    private let refreshLayoutButton = NSButton(title: "", target: nil, action: nil)
+    private let layoutHintLabel = NSTextField(wrappingLabelWithString: "")
+    private var discoveredItems: [BarItemDescriptor] = []
+    private var discoveredIcons: [String: NSImage] = [:]
+
+    // Tab 3 controls
     private let spacingPopup = NSPopUpButton()
     private let restoreSpacingButton = NSButton(title: "", target: nil, action: nil)
     private let spacingHintLabel = NSTextField(wrappingLabelWithString: "")
 
-    // Tab 3 controls
+    // Tab 4 controls
     private let languagePopup = NSPopUpButton()
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let accessibilityStatusLabel = NSTextField(labelWithString: "")
@@ -50,7 +60,7 @@ final class SettingsWindow: NSWindow {
         self.updateChecker = updateChecker
 
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 360),
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -64,13 +74,24 @@ final class SettingsWindow: NSWindow {
 
     func present() {
         reloadFromState()
+        refreshDiscoveredItems()
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
     }
 
+    func refreshDiscoveredItems() {
+        onRequestMenuBarItems? { [weak self] items, icons in
+            DispatchQueue.main.async {
+                self?.discoveredItems = items
+                self?.discoveredIcons = icons
+                self?.layoutTableView.reloadData()
+            }
+        }
+    }
+
     private func setupTabs() {
         tabView.translatesAutoresizingMaskIntoConstraints = false
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: 360))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 420))
         root.addSubview(tabView)
         NSLayoutConstraint.activate([
             tabView.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
@@ -81,8 +102,68 @@ final class SettingsWindow: NSWindow {
         contentView = root
 
         tabView.addTabViewItem(makeLayoutTab())
+        tabView.addTabViewItem(makeMenuBarItemsTab())
         tabView.addTabViewItem(makeSpacingTab())
         tabView.addTabViewItem(makeGeneralTab())
+    }
+
+    private func makeMenuBarItemsTab() -> NSTabViewItem {
+        let item = NSTabViewItem(identifier: "menuBarLayout")
+        let container = NSView()
+
+        let alwaysCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("alwaysHidden"))
+        alwaysCol.title = "始终隐藏"
+        alwaysCol.width = 68
+
+        let hiddenCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("hidden"))
+        hiddenCol.title = "隐藏"
+        hiddenCol.width = 56
+
+        let appCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
+        appCol.title = "图标"
+        appCol.width = 360
+
+        layoutTableView.addTableColumn(alwaysCol)
+        layoutTableView.addTableColumn(hiddenCol)
+        layoutTableView.addTableColumn(appCol)
+        layoutTableView.rowHeight = 30
+        layoutTableView.usesAlternatingRowBackgroundColors = true
+        layoutTableView.dataSource = self
+        layoutTableView.delegate = self
+
+        layoutScrollView.documentView = layoutTableView
+        layoutScrollView.hasVerticalScroller = true
+        layoutScrollView.borderType = .bezelBorder
+        layoutScrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        refreshLayoutButton.target = self
+        refreshLayoutButton.action = #selector(refreshLayoutClicked)
+        refreshLayoutButton.translatesAutoresizingMaskIntoConstraints = false
+
+        layoutHintLabel.textColor = .secondaryLabelColor
+        layoutHintLabel.font = NSFont.systemFont(ofSize: 11)
+        layoutHintLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        container.addSubview(layoutScrollView)
+        container.addSubview(refreshLayoutButton)
+        container.addSubview(layoutHintLabel)
+
+        NSLayoutConstraint.activate([
+            layoutScrollView.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
+            layoutScrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            layoutScrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+            layoutScrollView.bottomAnchor.constraint(equalTo: refreshLayoutButton.topAnchor, constant: -10),
+
+            refreshLayoutButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+            refreshLayoutButton.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
+
+            layoutHintLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            layoutHintLabel.trailingAnchor.constraint(equalTo: refreshLayoutButton.leadingAnchor, constant: -12),
+            layoutHintLabel.centerYAnchor.constraint(equalTo: refreshLayoutButton.centerYAnchor)
+        ])
+
+        item.view = container
+        return item
     }
 
     private func makeLayoutTab() -> NSTabViewItem {
@@ -191,11 +272,24 @@ final class SettingsWindow: NSWindow {
 
         title = L10n.text(zh: "LumiBar 设置", en: "LumiBar Settings", language: lang)
 
-        if tabView.tabViewItems.count == 3 {
+        if tabView.tabViewItems.count == 4 {
             tabView.tabViewItems[0].label = L10n.text(zh: "收纳与悬浮条", en: "Layout & Bar", language: lang)
-            tabView.tabViewItems[1].label = L10n.text(zh: "外观与间距", en: "Spacing", language: lang)
-            tabView.tabViewItems[2].label = L10n.text(zh: "通用与权限", en: "General", language: lang)
+            tabView.tabViewItems[1].label = L10n.text(zh: "菜单栏布局", en: "Menu Bar Layout", language: lang)
+            tabView.tabViewItems[2].label = L10n.text(zh: "外观与间距", en: "Spacing", language: lang)
+            tabView.tabViewItems[3].label = L10n.text(zh: "通用与权限", en: "General", language: lang)
         }
+
+        if layoutTableView.tableColumns.count == 3 {
+            layoutTableView.tableColumns[0].title = L10n.text(zh: "始终隐藏", en: "Always", language: lang)
+            layoutTableView.tableColumns[1].title = L10n.text(zh: "隐藏", en: "Hidden", language: lang)
+            layoutTableView.tableColumns[2].title = L10n.text(zh: "图标", en: "Item", language: lang)
+        }
+        refreshLayoutButton.title = L10n.text(zh: "刷新列表", en: "Refresh", language: lang)
+        layoutHintLabel.stringValue = L10n.text(
+            zh: "勾选即可自动移动图标到隐藏区或永久隐藏区（需辅助功能权限；也可按住 ⌘ 直接拖动）",
+            en: "Check to move items to Hidden or Always-Hidden (uses Accessibility, or ⌘-drag in menu bar).",
+            language: lang
+        )
 
         // Tab 1
         displayModePopup.removeAllItems()
@@ -348,5 +442,99 @@ final class SettingsWindow: NSWindow {
         updateChecker.checkForUpdates(language: lang) { [weak self] msg in
             self?.onStatusMessage?(msg)
         }
+    }
+
+    @objc private func refreshLayoutClicked() {
+        refreshDiscoveredItems()
+    }
+
+    @objc private func toggleAlwaysHiddenCheckbox(_ sender: NSButton) {
+        let row = sender.tag
+        guard row >= 0, row < discoveredItems.count else { return }
+        let item = discoveredItems[row]
+        let target: BarSection = (sender.state == .on) ? .alwaysHidden : .visible
+        applySectionChange(item: item, to: target)
+    }
+
+    @objc private func toggleHiddenCheckbox(_ sender: NSButton) {
+        let row = sender.tag
+        guard row >= 0, row < discoveredItems.count else { return }
+        let item = discoveredItems[row]
+        let target: BarSection = (sender.state == .on) ? .hidden : .visible
+        applySectionChange(item: item, to: target)
+    }
+
+    private func applySectionChange(item: BarItemDescriptor, to target: BarSection) {
+        var settings = settingsStore.load()
+        let key = item.bundleIdentifier ?? item.ownerName
+        if target == .visible {
+            settings.sectionOverrides.removeValue(forKey: key)
+        } else {
+            settings.sectionOverrides[key] = target
+        }
+        settingsStore.save(settings)
+        onMoveMenuBarItem?(item, target)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshDiscoveredItems()
+        }
+    }
+
+    // MARK: - NSTableViewDataSource / Delegate
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        discoveredItems.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard row < discoveredItems.count, let colID = tableColumn?.identifier.rawValue else { return nil }
+        let item = discoveredItems[row]
+        let overrideSection = settingsStore.load().sectionOverrides[item.bundleIdentifier ?? item.ownerName]
+        let effectiveSection = overrideSection ?? item.section
+
+        if colID == "alwaysHidden" {
+            let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleAlwaysHiddenCheckbox(_:)))
+            check.tag = row
+            check.state = (effectiveSection == .alwaysHidden) ? .on : .off
+            return check
+        }
+
+        if colID == "hidden" {
+            let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleHiddenCheckbox(_:)))
+            check.tag = row
+            check.state = (effectiveSection == .hidden) ? .on : .off
+            return check
+        }
+
+        let cell = NSTableCellView()
+        let iconView = NSImageView()
+        iconView.imageScaling = .scaleProportionallyDown
+        if let captured = discoveredIcons[item.id] {
+            iconView.image = captured
+        } else if let bundleID = item.bundleIdentifier,
+                  let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            iconView.image = NSWorkspace.shared.icon(forFile: appURL.path)
+        } else {
+            iconView.image = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: item.displayName)
+        }
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField(labelWithString: item.displayName)
+        label.font = NSFont.systemFont(ofSize: 12.5)
+        label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.addSubview(iconView)
+        cell.addSubview(label)
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
+            iconView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 18),
+            iconView.heightAnchor.constraint(equalToConstant: 18),
+
+            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+        ])
+        return cell
     }
 }
