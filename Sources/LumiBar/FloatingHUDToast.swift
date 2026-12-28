@@ -1,28 +1,35 @@
 import AppKit
 
-/// Lightweight non-activating HUD toast for subtle user feedback.
+/// Refined macOS glass pill HUD toast with leading SF Symbol and smooth entrance motion.
 final class FloatingHUDToast {
     private var panel: NSPanel?
     private var dismissWorkItem: DispatchWorkItem?
 
-    func show(message: String, duration: TimeInterval = 1.8) {
+    func show(message: String, symbolName: String = "sparkles", duration: TimeInterval = 2.0) {
         DispatchQueue.main.async { [weak self] in
-            self?.presentOnMain(message: message, duration: duration)
+            self?.presentOnMain(message: message, symbolName: symbolName, duration: duration)
         }
     }
 
-    private func presentOnMain(message: String, duration: TimeInterval) {
+    private func presentOnMain(message: String, symbolName: String, duration: TimeInterval) {
         dismissWorkItem?.cancel()
         panel?.orderOut(nil)
 
+        let iconView = NSImageView()
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        iconView.contentTintColor = .controlAccentColor
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
         let label = NSTextField(labelWithString: message)
-        label.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        label.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         label.textColor = .labelColor
-        label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
+        label.translatesAutoresizingMaskIntoConstraints = false
 
         let textSize = label.intrinsicContentSize
-        let width = min(max(textSize.width + 36, 160), 420)
+        let width = min(max(textSize.width + 58, 170), 460)
         let height: CGFloat = 38
 
         let panel = NSPanel(
@@ -44,23 +51,41 @@ final class FloatingHUDToast {
         visualEffect.wantsLayer = true
         visualEffect.layer?.cornerRadius = height / 2
         visualEffect.layer?.masksToBounds = true
+        visualEffect.layer?.borderWidth = 0.75
+        visualEffect.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
 
-        label.frame = NSRect(x: 18, y: (height - textSize.height) / 2, width: width - 36, height: textSize.height)
+        visualEffect.addSubview(iconView)
         visualEffect.addSubview(label)
+
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 15),
+            iconView.centerYAnchor.constraint(equalTo: visualEffect.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 16),
+            iconView.heightAnchor.constraint(equalToConstant: 16),
+
+            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: visualEffect.trailingAnchor, constant: -16),
+            label.centerYAnchor.constraint(equalTo: visualEffect.centerYAnchor)
+        ])
+
         panel.contentView = visualEffect
 
         if let screen = NSScreen.main {
             let visible = screen.visibleFrame
             let originX = visible.midX - width / 2
-            let originY = visible.maxY - height - 24
-            panel.setFrameOrigin(NSPoint(x: originX, y: originY))
-        }
-
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
-            panel.animator().alphaValue = 1
+            let finalY = visible.maxY - height - 20
+            panel.setFrameOrigin(NSPoint(x: originX, y: finalY + 8))
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+                panel.animator().setFrameOrigin(NSPoint(x: originX, y: finalY))
+            }
+        } else {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
         }
 
         self.panel = panel
@@ -68,7 +93,7 @@ final class FloatingHUDToast {
         let work = DispatchWorkItem { [weak self, weak panel] in
             guard let panel else { return }
             NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.25
+                context.duration = 0.22
                 panel.animator().alphaValue = 0
             }, completionHandler: {
                 panel.orderOut(nil)

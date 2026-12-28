@@ -3,12 +3,12 @@ import LumiBarCore
 
 /// Pure geometry helper for positioning the floating frosted-glass bar.
 enum FloatingBarLayout {
-    static let itemSlotSize: CGFloat = 34
-    static let itemSpacing: CGFloat = 6
+    static let itemSlotSize: CGFloat = 36
+    static let itemSpacing: CGFloat = 5
     static let horizontalPadding: CGFloat = 12
     static let verticalPadding: CGFloat = 8
-    static let barHeight: CGFloat = 48
-    static let minWidth: CGFloat = 180
+    static let barHeight: CGFloat = 50
+    static let minWidth: CGFloat = 200
     static let topGapBelowMenuBar: CGFloat = 6
 
     static func computePanelFrame(
@@ -18,7 +18,8 @@ enum FloatingBarLayout {
         anchorRect: NSRect?
     ) -> NSRect {
         let count = max(1, itemCount)
-        let contentWidth = CGFloat(count) * itemSlotSize + CGFloat(max(0, count - 1)) * itemSpacing + 40
+        let trailingActionsWidth: CGFloat = 74
+        let contentWidth = CGFloat(count) * itemSlotSize + CGFloat(max(0, count - 1)) * itemSpacing + trailingActionsWidth
         let maxAllowedWidth = max(minWidth, visibleFrame.width - 24)
         let width = min(max(contentWidth + horizontalPadding * 2, minWidth), maxAllowedWidth)
 
@@ -34,22 +35,22 @@ enum FloatingBarLayout {
     }
 }
 
-/// Native frosted-glass floating bar displayed below the menu bar.
+/// Tactile frosted-glass floating capsule bar displayed below the menu bar.
 final class FloatingBarPanel: NSPanel {
     var onItemClicked: ((BarItemDescriptor) -> Void)?
     var onHoverChanged: ((Bool) -> Void)?
     var onOpenLayoutSettings: (() -> Void)?
+    var onOpenSearch: (() -> Void)?
     var onMoveToVisible: ((BarItemDescriptor) -> Void)?
 
     private let visualEffectView = NSVisualEffectView()
     private let stackView = NSStackView()
     private let emptyButton = NSButton(title: "", target: nil, action: nil)
     private var trackingArea: NSTrackingArea?
-    private var activeLanguage: AppLanguage = .system
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 240, height: FloatingBarLayout.barHeight),
+            contentRect: NSRect(x: 0, y: 0, width: 260, height: FloatingBarLayout.barHeight),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -68,10 +69,10 @@ final class FloatingBarPanel: NSPanel {
         visualEffectView.material = .popover
         visualEffectView.state = .active
         visualEffectView.wantsLayer = true
-        visualEffectView.layer?.cornerRadius = 14
+        visualEffectView.layer?.cornerRadius = 15
         visualEffectView.layer?.masksToBounds = true
-        visualEffectView.layer?.borderWidth = 0.5
-        visualEffectView.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        visualEffectView.layer?.borderWidth = 0.75
+        visualEffectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
 
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
@@ -132,7 +133,6 @@ final class FloatingBarPanel: NSPanel {
         anchorRect: NSRect?,
         language: AppLanguage
     ) {
-        self.activeLanguage = language
         stackView.arrangedSubviews.forEach {
             stackView.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -140,8 +140,8 @@ final class FloatingBarPanel: NSPanel {
 
         if items.isEmpty {
             emptyButton.title = L10n.text(
-                zh: "暂无隐藏图标 · 点此打开「菜单栏布局」设置 →",
-                en: "No hidden items · Configure in Menu Bar Layout →",
+                zh: "暂无隐藏图标 · 打开「菜单栏布局」配置 →",
+                en: "No hidden items · Configure in Layout →",
                 language: language
             )
             emptyButton.isHidden = false
@@ -171,38 +171,45 @@ final class FloatingBarPanel: NSPanel {
             ])
             stackView.addArrangedSubview(divider)
 
-            let gearButton = NSButton(
-                image: NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Layout Settings") ?? NSImage(),
+            let searchBtn = FloatingActionButton(
+                symbolName: "magnifyingglass",
+                tooltip: L10n.text(zh: "搜索菜单栏图标", en: "Search Menu Bar", language: language),
+                target: self,
+                action: #selector(openSearchClicked)
+            )
+            let layoutBtn = FloatingActionButton(
+                symbolName: "slider.horizontal.3",
+                tooltip: L10n.text(zh: "菜单栏布局设置", en: "Menu Bar Layout", language: language),
                 target: self,
                 action: #selector(openLayoutSettingsClicked)
             )
-            gearButton.isBordered = false
-            gearButton.contentTintColor = .secondaryLabelColor
-            gearButton.toolTip = L10n.text(zh: "菜单栏布局设置", en: "Menu Bar Layout Settings", language: language)
-            gearButton.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                gearButton.widthAnchor.constraint(equalToConstant: 28),
-                gearButton.heightAnchor.constraint(equalToConstant: 28)
-            ])
-            stackView.addArrangedSubview(gearButton)
+            stackView.addArrangedSubview(searchBtn)
+            stackView.addArrangedSubview(layoutBtn)
         }
 
         let targetScreen = screen ?? NSScreen.main
         if let targetScreen {
-            let panelFrame = FloatingBarLayout.computePanelFrame(
+            let finalFrame = FloatingBarLayout.computePanelFrame(
                 itemCount: items.isEmpty ? 6 : items.count,
                 screenFrame: targetScreen.frame,
                 visibleFrame: targetScreen.visibleFrame,
                 anchorRect: anchorRect
             )
-            setFrame(panelFrame, display: true)
-        }
+            var startFrame = finalFrame
+            startFrame.origin.y += 6
+            setFrame(startFrame, display: true)
+            alphaValue = 0
+            orderFrontRegardless()
 
-        alphaValue = 0
-        orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.14
-            animator().alphaValue = 1
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animator().alphaValue = 1
+                animator().setFrame(finalFrame, display: true)
+            }
+        } else {
+            alphaValue = 1
+            orderFrontRegardless()
         }
     }
 
@@ -210,6 +217,7 @@ final class FloatingBarPanel: NSPanel {
         guard isVisible else { return }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             self?.orderOut(nil)
@@ -219,6 +227,11 @@ final class FloatingBarPanel: NSPanel {
     @objc private func openLayoutSettingsClicked() {
         hideBar()
         onOpenLayoutSettings?()
+    }
+
+    @objc private func openSearchClicked() {
+        hideBar()
+        onOpenSearch?()
     }
 
     private func fallbackIcon(for item: BarItemDescriptor) -> NSImage {
@@ -231,11 +244,56 @@ final class FloatingBarPanel: NSPanel {
     }
 }
 
+private final class FloatingActionButton: NSButton {
+    init(symbolName: String, tooltip: String, target: AnyObject?, action: Selector) {
+        super.init(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+        let config = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .medium)
+        self.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: tooltip)?
+            .withSymbolConfiguration(config)
+        self.isBordered = false
+        self.contentTintColor = .secondaryLabelColor
+        self.toolTip = tooltip
+        self.wantsLayer = true
+        self.layer?.cornerRadius = 7
+        self.target = target
+        self.action = action
+        self.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 28),
+            heightAnchor.constraint(equalToConstant: 28)
+        ])
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        contentTintColor = .labelColor
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        contentTintColor = .secondaryLabelColor
+        layer?.backgroundColor = NSColor.clear.cgColor
+    }
+}
+
 private final class FloatingItemButton: NSButton {
     private let item: BarItemDescriptor
     private let language: AppLanguage
     private let onClick: (BarItemDescriptor) -> Void
     private let onMoveToVisible: (BarItemDescriptor) -> Void
+    private let iconView: NSImageView
 
     init(
         item: BarItemDescriptor,
@@ -248,6 +306,7 @@ private final class FloatingItemButton: NSButton {
         self.language = language
         self.onClick = onClick
         self.onMoveToVisible = onMoveToVisible
+        self.iconView = NSImageView(image: image)
         super.init(frame: NSRect(x: 0, y: 0, width: FloatingBarLayout.itemSlotSize, height: FloatingBarLayout.itemSlotSize))
 
         self.title = ""
@@ -255,12 +314,12 @@ private final class FloatingItemButton: NSButton {
         self.bezelStyle = .regularSquare
         self.toolTip = item.displayName
         self.wantsLayer = true
-        self.layer?.cornerRadius = 8
+        self.layer?.cornerRadius = 9
         self.target = self
         self.action = #selector(handleTap)
 
-        let iconView = NSImageView(image: image)
         iconView.imageScaling = .scaleProportionallyDown
+        iconView.wantsLayer = true
         iconView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(iconView)
 
@@ -274,13 +333,12 @@ private final class FloatingItemButton: NSButton {
             iconView.heightAnchor.constraint(equalToConstant: 22)
         ])
 
-        let area = NSTrackingArea(
+        addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
-        )
-        addTrackingArea(area)
+        ))
     }
 
     @available(*, unavailable)
@@ -291,17 +349,19 @@ private final class FloatingItemButton: NSButton {
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.1
-            self.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
+            ctx.duration = 0.12
+            self.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
         }
+        iconView.layer?.setAffineTransform(CGAffineTransform(scaleX: 1.08, y: 1.08))
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.1
+            ctx.duration = 0.12
             self.layer?.backgroundColor = NSColor.clear.cgColor
         }
+        iconView.layer?.setAffineTransform(.identity)
     }
 
     override func rightMouseDown(with event: NSEvent) {

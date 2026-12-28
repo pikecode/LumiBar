@@ -1,15 +1,16 @@
 import AppKit
 import LumiBarCore
 
-/// Spotlight-style keyboard-first search palette for hidden and visible menu bar items.
-final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+/// Raycast/Spotlight-grade keyboard-first search palette for hidden and visible menu bar items.
+final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var onSelectItem: ((BarItemDescriptor) -> Void)?
     var onClose: (() -> Void)?
 
     private let visualEffect = NSVisualEffectView()
-    private let searchField = NSSearchField()
+    private let searchField = NSTextField()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
+    private let footerHintLabel = NSTextField(labelWithString: "")
 
     private var allItems: [BarItemDescriptor] = []
     private var matches: [BarItemMatch] = []
@@ -21,7 +22,7 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 370),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -40,24 +41,48 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
         visualEffect.material = .hudWindow
         visualEffect.state = .active
         visualEffect.wantsLayer = true
-        visualEffect.layer?.cornerRadius = 14
+        visualEffect.layer?.cornerRadius = 16
         visualEffect.layer?.masksToBounds = true
-        visualEffect.layer?.borderWidth = 0.5
-        visualEffect.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        visualEffect.layer?.borderWidth = 0.75
+        visualEffect.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
 
-        searchField.font = NSFont.systemFont(ofSize: 16, weight: .regular)
+        let searchIcon = NSImageView()
+        let iconConfig = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            .withSymbolConfiguration(iconConfig)
+        searchIcon.contentTintColor = .secondaryLabelColor
+        searchIcon.translatesAutoresizingMaskIntoConstraints = false
+
+        searchField.isBordered = false
+        searchField.drawsBackground = false
         searchField.focusRingType = .none
+        searchField.font = NSFont.systemFont(ofSize: 17, weight: .regular)
+        searchField.textColor = .labelColor
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
+        let escPill = NSTextField(labelWithString: "ESC")
+        escPill.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+        escPill.textColor = .secondaryLabelColor
+        escPill.alignment = .center
+        escPill.wantsLayer = true
+        escPill.layer?.cornerRadius = 5
+        escPill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+        escPill.translatesAutoresizingMaskIntoConstraints = false
+
+        let topSeparator = NSBox()
+        topSeparator.boxType = .separator
+        topSeparator.translatesAutoresizingMaskIntoConstraints = false
+
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("ItemColumn"))
-        column.width = 496
+        column.width = 516
         tableView.addTableColumn(column)
         tableView.headerView = nil
         tableView.backgroundColor = .clear
-        tableView.rowHeight = 38
+        tableView.rowHeight = 42
         tableView.intercellSpacing = NSSize(width: 0, height: 2)
         tableView.selectionHighlightStyle = .regular
+        tableView.style = .sourceList
         tableView.dataSource = self
         tableView.delegate = self
         tableView.doubleAction = #selector(confirmSelection)
@@ -66,30 +91,56 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
+        let bottomSeparator = NSBox()
+        bottomSeparator.boxType = .separator
+        bottomSeparator.translatesAutoresizingMaskIntoConstraints = false
 
+        footerHintLabel.font = NSFont.systemFont(ofSize: 11)
+        footerHintLabel.textColor = .secondaryLabelColor
+        footerHintLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        visualEffect.addSubview(searchIcon)
         visualEffect.addSubview(searchField)
-        visualEffect.addSubview(separator)
+        visualEffect.addSubview(escPill)
+        visualEffect.addSubview(topSeparator)
         visualEffect.addSubview(scrollView)
+        visualEffect.addSubview(bottomSeparator)
+        visualEffect.addSubview(footerHintLabel)
 
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: visualEffect.topAnchor, constant: 14),
-            searchField.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 16),
-            searchField.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
-            searchField.heightAnchor.constraint(equalToConstant: 30),
+            searchIcon.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 18),
+            searchIcon.topAnchor.constraint(equalTo: visualEffect.topAnchor, constant: 18),
+            searchIcon.widthAnchor.constraint(equalToConstant: 20),
+            searchIcon.heightAnchor.constraint(equalToConstant: 20),
 
-            separator.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
-            separator.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+            searchField.leadingAnchor.constraint(equalTo: searchIcon.trailingAnchor, constant: 10),
+            searchField.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
+            searchField.trailingAnchor.constraint(equalTo: escPill.leadingAnchor, constant: -10),
 
-            scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
+            escPill.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
+            escPill.centerYAnchor.constraint(equalTo: searchIcon.centerYAnchor),
+            escPill.widthAnchor.constraint(equalToConstant: 34),
+            escPill.heightAnchor.constraint(equalToConstant: 19),
+
+            topSeparator.topAnchor.constraint(equalTo: searchIcon.bottomAnchor, constant: 14),
+            topSeparator.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
+            topSeparator.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+
+            scrollView.topAnchor.constraint(equalTo: topSeparator.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 8),
             scrollView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -8),
-            scrollView.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -10)
+            scrollView.bottomAnchor.constraint(equalTo: bottomSeparator.topAnchor, constant: -6),
+
+            bottomSeparator.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
+            bottomSeparator.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
+            bottomSeparator.bottomAnchor.constraint(equalTo: footerHintLabel.topAnchor, constant: -8),
+
+            footerHintLabel.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor, constant: 16),
+            footerHintLabel.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor, constant: -16),
+            footerHintLabel.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor, constant: -10)
         ])
 
         contentView = visualEffect
@@ -106,8 +157,13 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
         self.language = language
 
         searchField.placeholderString = L10n.text(
-            zh: "搜索菜单栏图标（名称 / Bundle ID / 首字母）...",
-            en: "Search menu bar items (name, bundle ID, initials)...",
+            zh: "搜索菜单栏图标（名称 / 首字母 / Bundle ID）...",
+            en: "Search menu bar items (name, initials, bundle ID)...",
+            language: language
+        )
+        footerHintLabel.stringValue = L10n.text(
+            zh: "↑ ↓ 选择项目   •   ↩ 触发图标菜单   •   ESC 关闭",
+            en: "↑ ↓ Navigate   •   ↩ Trigger Item Menu   •   ESC Close",
             language: language
         )
         searchField.stringValue = ""
@@ -122,8 +178,13 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
         }
 
         NSApp.activate(ignoringOtherApps: true)
+        alphaValue = 0
         makeKeyAndOrderFront(nil)
         makeFirstResponder(searchField)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            animator().alphaValue = 1
+        }
     }
 
     func dismissPalette() {
@@ -196,39 +257,64 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
         let item = matches[row].item
 
         let cell = NSTableCellView()
+
+        let iconWell = NSView()
+        iconWell.wantsLayer = true
+        iconWell.layer?.cornerRadius = 7
+        iconWell.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        iconWell.translatesAutoresizingMaskIntoConstraints = false
+
         let iconView = NSImageView()
         iconView.imageScaling = .scaleProportionallyDown
         iconView.image = icons[item.id] ?? fallbackIcon(for: item)
         iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconWell.addSubview(iconView)
 
         let titleLabel = NSTextField(labelWithString: item.displayName)
-        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let sectionLabel = NSTextField(labelWithString: sectionTitle(item.section))
-        sectionLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        sectionLabel.textColor = .secondaryLabelColor
-        sectionLabel.alignment = .right
-        sectionLabel.translatesAutoresizingMaskIntoConstraints = false
+        let pill = NSView()
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 9
+        let tint = sectionTint(item.section)
+        pill.layer?.backgroundColor = tint.withAlphaComponent(0.14).cgColor
+        pill.translatesAutoresizingMaskIntoConstraints = false
 
-        cell.addSubview(iconView)
+        let sectionLabel = NSTextField(labelWithString: sectionTitle(item.section))
+        sectionLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        sectionLabel.textColor = tint
+        sectionLabel.alignment = .center
+        sectionLabel.translatesAutoresizingMaskIntoConstraints = false
+        pill.addSubview(sectionLabel)
+
+        cell.addSubview(iconWell)
         cell.addSubview(titleLabel)
-        cell.addSubview(sectionLabel)
+        cell.addSubview(pill)
 
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-            iconView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 22),
-            iconView.heightAnchor.constraint(equalToConstant: 22),
+            iconWell.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            iconWell.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            iconWell.widthAnchor.constraint(equalToConstant: 28),
+            iconWell.heightAnchor.constraint(equalToConstant: 28),
 
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
+            iconView.centerXAnchor.constraint(equalTo: iconWell.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconWell.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 10),
             titleLabel.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: sectionLabel.leadingAnchor, constant: -8),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: pill.leadingAnchor, constant: -10),
 
-            sectionLabel.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
-            sectionLabel.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            sectionLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 70)
+            pill.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
+            pill.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            pill.heightAnchor.constraint(equalToConstant: 19),
+
+            sectionLabel.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 8),
+            sectionLabel.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
+            sectionLabel.centerYAnchor.constraint(equalTo: pill.centerYAnchor)
         ])
 
         return cell
@@ -239,9 +325,17 @@ final class SearchPaletteWindow: NSPanel, NSSearchFieldDelegate, NSTableViewData
         case .hidden:
             return L10n.text(zh: "隐藏区", en: "Hidden", language: language)
         case .alwaysHidden:
-            return L10n.text(zh: "永久隐藏", en: "Always Hidden", language: language)
+            return L10n.text(zh: "永久隐藏", en: "Always", language: language)
         case .visible:
             return L10n.text(zh: "常驻区", en: "Visible", language: language)
+        }
+    }
+
+    private func sectionTint(_ section: BarSection) -> NSColor {
+        switch section {
+        case .hidden: return .controlAccentColor
+        case .alwaysHidden: return .systemOrange
+        case .visible: return .secondaryLabelColor
         }
     }
 

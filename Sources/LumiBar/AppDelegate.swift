@@ -60,6 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.presentSettingsWindow(selectingPane: 1)
         }
 
+        floatingBarPanel.onOpenSearch = { [weak self] in
+            self?.menuBarController?.collapse()
+            self?.presentSearchPalette()
+        }
+
         floatingBarPanel.onMoveToVisible = { [weak self] item in
             guard let self else { return }
             self.moveMenuBarItem(item, to: .visible) { _ in }
