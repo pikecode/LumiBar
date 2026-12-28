@@ -1,8 +1,8 @@
 import AppKit
 import LumiBarCore
 
-/// Refined macOS Sonoma/Sequoia-style Settings window with vibrancy sidebar,
-/// inset grouped cards, native NSSwitches, keycap badges, and searchable layout manager.
+/// Craft-grade macOS Sonoma/Sequoia Settings window with custom-padded vibrancy sidebar,
+/// Apple-style 24x24 SF Symbol row badges, inset grouped cards, and filterable layout manager.
 final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private let settingsStore: BarSettingsStore
     private let permissionManager: PermissionManager
@@ -22,7 +22,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private var permissionPollTimer: Timer?
 
     // Sidebar controls
-    private let sidebarButtons: [SidebarNavButton]
+    private let sidebarButtons: [SidebarRowButton]
     private let sidebarVersionPill = NSTextField(labelWithString: "")
     private let sidebarUpdateButton = NSButton(title: "", target: nil, action: nil)
 
@@ -60,10 +60,12 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let layoutHeaderLabel = NSTextField(labelWithString: "")
     private let layoutSubheaderLabel = NSTextField(labelWithString: "")
     private let layoutSearchField = NSSearchField()
+    private let layoutFilterSegment = NSSegmentedControl()
     private let layoutBannerBox = NSView()
     private let layoutBannerLabel = NSTextField(wrappingLabelWithString: "")
     private let layoutBannerButton = NSButton(title: "", target: nil, action: nil)
     private var layoutBannerHeightConstraint: NSLayoutConstraint?
+    private var layoutBannerTopConstraint: NSLayoutConstraint?
     private let layoutTableView = NSTableView()
     private let layoutScrollView = NSScrollView()
     private let layoutCountLabel = NSTextField(labelWithString: "")
@@ -109,13 +111,13 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         self.launchAtLoginManager = launchAtLoginManager
         self.updateChecker = updateChecker
         self.sidebarButtons = [
-            SidebarNavButton(symbolName: "gearshape.fill", tag: 0),
-            SidebarNavButton(symbolName: "menubar.rectangle", tag: 1),
-            SidebarNavButton(symbolName: "lock.shield.fill", tag: 2)
+            SidebarRowButton(symbolName: "gearshape.fill", tag: 0),
+            SidebarRowButton(symbolName: "menubar.rectangle", tag: 1),
+            SidebarRowButton(symbolName: "lock.shield.fill", tag: 2)
         ]
 
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 560),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -189,13 +191,21 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     private func applyLayoutFilter() {
         let q = layoutSearchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let base: [BarItemDescriptor]
-        if q.isEmpty {
-            base = allDiscoveredItems
-        } else {
-            base = BarItemMatcher.search(query: q, in: allDiscoveredItems).map(\.item)
+        var base: [BarItemDescriptor] = q.isEmpty
+            ? allDiscoveredItems
+            : BarItemMatcher.search(query: q, in: allDiscoveredItems).map(\.item)
+
+        switch layoutFilterSegment.selectedSegment {
+        case 1:
+            base = base.filter { $0.section == .visible && !$0.isSystemLocked }
+        case 2:
+            base = base.filter { $0.section == .hidden }
+        case 3:
+            base = base.filter { $0.section == .alwaysHidden }
+        default:
+            break
         }
-        // Keep movable items at the top and macOS system-locked items neatly at the bottom.
+
         filteredItems = base.sorted { lhs, rhs in
             if lhs.isSystemLocked != rhs.isSystemLocked {
                 return !lhs.isSystemLocked
@@ -233,7 +243,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     // MARK: - Window Skeleton
 
     private func setupLayout() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 540))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 780, height: 560))
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
 
@@ -259,14 +269,14 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             sidebar.topAnchor.constraint(equalTo: root.topAnchor),
             sidebar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             sidebar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sidebar.widthAnchor.constraint(equalToConstant: 204),
+            sidebar.widthAnchor.constraint(equalToConstant: 210),
 
             divider.topAnchor.constraint(equalTo: root.topAnchor),
             divider.leadingAnchor.constraint(equalTo: sidebar.trailingAnchor),
             divider.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
 
-            tabView.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
+            tabView.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
             tabView.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
             tabView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             tabView.bottomAnchor.constraint(equalTo: root.bottomAnchor)
@@ -285,9 +295,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         iconContainer.wantsLayer = true
         iconContainer.shadow = {
             let s = NSShadow()
-            s.shadowOffset = NSSize(width: 0, height: -2)
-            s.shadowBlurRadius = 8
-            s.shadowColor = NSColor.black.withAlphaComponent(0.22)
+            s.shadowOffset = NSSize(width: 0, height: -3)
+            s.shadowBlurRadius = 10
+            s.shadowColor = NSColor.black.withAlphaComponent(0.24)
             return s
         }()
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -305,7 +315,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         ])
 
         let titleLabel = NSTextField(labelWithString: "LumiBar")
-        titleLabel.font = NSFont.systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.font = NSFont.systemFont(ofSize: 16.5, weight: .semibold)
         titleLabel.alignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -324,10 +334,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         navStack.translatesAutoresizingMaskIntoConstraints = false
 
         for btn in sidebarButtons {
-            btn.target = self
-            btn.action = #selector(sidebarNavClicked(_:))
+            btn.onClick = { [weak self] tag in
+                self?.selectPane(tag)
+            }
             navStack.addArrangedSubview(btn)
-            btn.widthAnchor.constraint(equalToConstant: 176).isActive = true
+            btn.widthAnchor.constraint(equalToConstant: 182).isActive = true
         }
 
         let footerDivider = NSBox()
@@ -348,18 +359,18 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         vfx.addSubview(sidebarUpdateButton)
 
         NSLayoutConstraint.activate([
-            iconContainer.topAnchor.constraint(equalTo: vfx.topAnchor, constant: 42),
+            iconContainer.topAnchor.constraint(equalTo: vfx.topAnchor, constant: 44),
             iconContainer.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
-            iconContainer.widthAnchor.constraint(equalToConstant: 56),
-            iconContainer.heightAnchor.constraint(equalToConstant: 56),
+            iconContainer.widthAnchor.constraint(equalToConstant: 58),
+            iconContainer.heightAnchor.constraint(equalToConstant: 58),
 
             titleLabel.topAnchor.constraint(equalTo: iconContainer.bottomAnchor, constant: 10),
             titleLabel.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
 
             sidebarVersionPill.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
             sidebarVersionPill.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
-            sidebarVersionPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 86),
-            sidebarVersionPill.heightAnchor.constraint(equalToConstant: 18),
+            sidebarVersionPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 90),
+            sidebarVersionPill.heightAnchor.constraint(equalToConstant: 19),
 
             navStack.topAnchor.constraint(equalTo: sidebarVersionPill.bottomAnchor, constant: 24),
             navStack.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
@@ -375,11 +386,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         return vfx
     }
 
-    // MARK: - Pane 0: General (Inset Grouped Rows + NSSwitch)
+    // MARK: - Pane 0: General (Scrollable + Apple SF Symbol Row Badges)
 
     private func makeGeneralPane() -> NSTabViewItem {
         let item = NSTabViewItem(identifier: "general")
-        let container = NSView()
+        let (scrollView, content) = makeScrollablePane()
 
         let headerStack = makeHeaderStack(title: generalHeaderLabel, subtitle: generalSubheaderLabel)
 
@@ -407,11 +418,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         optionPeekSwitch.action = #selector(optionPeekChanged)
 
         let behaviorCard = makeGroupedCard(rows: [
-            makeSettingRow(title: launchTitleLabel, subtitle: launchSubtitleLabel, control: launchSwitch),
-            makeSettingRow(title: displayModeTitleLabel, subtitle: displayModeSubtitleLabel, control: displayModeSegment),
-            makeSettingRow(title: hoverTitleLabel, subtitle: hoverSubtitleLabel, control: hoverSwitch),
-            makeSettingRow(title: autoCollapseTitleLabel, subtitle: nil, control: autoCollapsePopup),
-            makeSettingRow(title: optionPeekTitleLabel, subtitle: optionPeekSubtitleLabel, control: optionPeekSwitch)
+            makeSettingRow(symbol: "power", tint: .systemBlue, title: launchTitleLabel, subtitle: launchSubtitleLabel, control: launchSwitch),
+            makeSettingRow(symbol: "macwindow.on.rectangle", tint: .systemIndigo, title: displayModeTitleLabel, subtitle: displayModeSubtitleLabel, control: displayModeSegment),
+            makeSettingRow(symbol: "cursorarrow.motionlines", tint: .systemTeal, title: hoverTitleLabel, subtitle: hoverSubtitleLabel, control: hoverSwitch),
+            makeSettingRow(symbol: "timer", tint: .systemOrange, title: autoCollapseTitleLabel, subtitle: nil, control: autoCollapsePopup),
+            makeSettingRow(symbol: "option", tint: .systemPurple, title: optionPeekTitleLabel, subtitle: optionPeekSubtitleLabel, control: optionPeekSwitch)
         ])
 
         spacingSegment.segmentCount = 3
@@ -426,40 +437,41 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         languagePopup.action = #selector(languageChanged)
 
         let appearanceCard = makeGroupedCard(rows: [
-            makeSettingRow(title: spacingTitleLabel, subtitle: spacingSubtitleLabel, control: spacingSegment),
-            makeSettingRow(title: languageTitleLabel, subtitle: nil, control: languagePopup)
+            makeSettingRow(symbol: "arrow.left.and.right.square.fill", tint: .systemCyan, title: spacingTitleLabel, subtitle: spacingSubtitleLabel, control: spacingSegment),
+            makeSettingRow(symbol: "globe", tint: .systemGreen, title: languageTitleLabel, subtitle: nil, control: languagePopup)
         ])
 
         styleSectionTitle(behaviorSectionTitle)
         styleSectionTitle(appearanceSectionTitle)
 
-        container.addSubview(headerStack)
-        container.addSubview(behaviorSectionTitle)
-        container.addSubview(behaviorCard)
-        container.addSubview(appearanceSectionTitle)
-        container.addSubview(appearanceCard)
+        content.addSubview(headerStack)
+        content.addSubview(behaviorSectionTitle)
+        content.addSubview(behaviorCard)
+        content.addSubview(appearanceSectionTitle)
+        content.addSubview(appearanceCard)
 
         NSLayoutConstraint.activate([
-            headerStack.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
-            headerStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            headerStack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+            headerStack.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            headerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            headerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
 
             behaviorSectionTitle.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 16),
-            behaviorSectionTitle.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 28),
+            behaviorSectionTitle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
 
             behaviorCard.topAnchor.constraint(equalTo: behaviorSectionTitle.bottomAnchor, constant: 6),
-            behaviorCard.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            behaviorCard.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+            behaviorCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            behaviorCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
 
             appearanceSectionTitle.topAnchor.constraint(equalTo: behaviorCard.bottomAnchor, constant: 18),
-            appearanceSectionTitle.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 28),
+            appearanceSectionTitle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
 
             appearanceCard.topAnchor.constraint(equalTo: appearanceSectionTitle.bottomAnchor, constant: 6),
-            appearanceCard.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            appearanceCard.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24)
+            appearanceCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            appearanceCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            appearanceCard.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24)
         ])
 
-        item.view = container
+        item.view = scrollView
         return item
     }
 
@@ -474,6 +486,15 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         layoutSearchField.controlSize = .small
         layoutSearchField.delegate = self
         layoutSearchField.translatesAutoresizingMaskIntoConstraints = false
+
+        layoutFilterSegment.segmentCount = 4
+        layoutFilterSegment.trackingMode = .selectOne
+        layoutFilterSegment.segmentStyle = .rounded
+        layoutFilterSegment.controlSize = .small
+        layoutFilterSegment.selectedSegment = 0
+        layoutFilterSegment.target = self
+        layoutFilterSegment.action = #selector(layoutFilterChanged)
+        layoutFilterSegment.translatesAutoresizingMaskIntoConstraints = false
 
         // Permission banner
         layoutBannerBox.wantsLayer = true
@@ -517,19 +538,18 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             layoutBannerButton.centerYAnchor.constraint(equalTo: layoutBannerBox.centerYAnchor)
         ])
 
-        // Rounded card container around table view (no legacy beveled border)
         let tableCard = NSView()
         tableCard.wantsLayer = true
         tableCard.layer?.cornerRadius = 12
         tableCard.layer?.masksToBounds = true
         tableCard.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         tableCard.layer?.borderWidth = 0.5
-        tableCard.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.3).cgColor
+        tableCard.layer?.borderColor = Self.dynamicCardBorderColor.cgColor
         tableCard.translatesAutoresizingMaskIntoConstraints = false
 
         let appCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
-        appCol.width = 270
-        appCol.minWidth = 160
+        appCol.width = 280
+        appCol.minWidth = 170
         let zoneCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("zone"))
         zoneCol.width = 200
         zoneCol.minWidth = 185
@@ -539,10 +559,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         layoutTableView.addTableColumn(zoneCol)
         layoutTableView.headerView = nil
         layoutTableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        layoutTableView.rowHeight = 44
+        layoutTableView.rowHeight = 46
         layoutTableView.intercellSpacing = NSSize(width: 0, height: 1)
         layoutTableView.gridStyleMask = [.solidHorizontalGridLineMask]
-        layoutTableView.gridColor = NSColor.separatorColor.withAlphaComponent(0.18)
+        layoutTableView.gridColor = NSColor.separatorColor.withAlphaComponent(0.16)
         layoutTableView.backgroundColor = .clear
         layoutTableView.selectionHighlightStyle = .none
         layoutTableView.dataSource = self
@@ -580,6 +600,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         container.addSubview(headerStack)
         container.addSubview(layoutSearchField)
+        container.addSubview(layoutFilterSegment)
         container.addSubview(layoutBannerBox)
         container.addSubview(tableCard)
         container.addSubview(layoutCountLabel)
@@ -587,18 +608,23 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         container.addSubview(refreshLayoutButton)
 
         let bannerHeight = layoutBannerBox.heightAnchor.constraint(equalToConstant: 44)
+        let bannerTop = layoutBannerBox.topAnchor.constraint(equalTo: layoutFilterSegment.bottomAnchor, constant: 10)
         self.layoutBannerHeightConstraint = bannerHeight
+        self.layoutBannerTopConstraint = bannerTop
 
         NSLayoutConstraint.activate([
-            headerStack.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            headerStack.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
             headerStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
             headerStack.trailingAnchor.constraint(lessThanOrEqualTo: layoutSearchField.leadingAnchor, constant: -12),
 
             layoutSearchField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
             layoutSearchField.centerYAnchor.constraint(equalTo: headerStack.centerYAnchor),
-            layoutSearchField.widthAnchor.constraint(equalToConstant: 165),
+            layoutSearchField.widthAnchor.constraint(equalToConstant: 170),
 
-            layoutBannerBox.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 12),
+            layoutFilterSegment.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 12),
+            layoutFilterSegment.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
+
+            bannerTop,
             layoutBannerBox.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
             layoutBannerBox.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
             bannerHeight,
@@ -626,7 +652,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     private func makeShortcutsPrivacyPane() -> NSTabViewItem {
         let item = NSTabViewItem(identifier: "privacy")
-        let container = NSView()
+        let (scrollView, content) = makeScrollablePane()
 
         let headerStack = makeHeaderStack(title: privacyHeaderLabel, subtitle: privacySubheaderLabel)
 
@@ -640,9 +666,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         }
 
         let shortcutsCard = makeGroupedCard(rows: [
-            makeSettingRow(title: toggleShortcutRowLabel, subtitle: nil, control: toggleShortcutCaps),
-            makeSettingRow(title: searchShortcutRowLabel, subtitle: nil, control: searchShortcutCaps),
-            makeSettingRow(title: alwaysHiddenShortcutRowLabel, subtitle: nil, control: alwaysHiddenShortcutCaps)
+            makeSettingRow(symbol: "chevron.left.circle.fill", tint: .systemBlue, title: toggleShortcutRowLabel, subtitle: nil, control: toggleShortcutCaps),
+            makeSettingRow(symbol: "magnifyingglass", tint: .systemIndigo, title: searchShortcutRowLabel, subtitle: nil, control: searchShortcutCaps),
+            makeSettingRow(symbol: "eye.slash.fill", tint: .systemOrange, title: alwaysHiddenShortcutRowLabel, subtitle: nil, control: alwaysHiddenShortcutCaps)
         ])
 
         accessibilityButton.bezelStyle = .rounded
@@ -664,41 +690,66 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         scrTrailing.alignment = .centerY
 
         let permissionsCard = makeGroupedCard(rows: [
-            makeSettingRow(title: accessibilityRowLabel, subtitle: accessibilityDescLabel, control: accTrailing),
-            makeSettingRow(title: screenRecordingRowLabel, subtitle: screenRecordingDescLabel, control: scrTrailing)
+            makeSettingRow(symbol: "accessibility", tint: .systemBlue, title: accessibilityRowLabel, subtitle: accessibilityDescLabel, control: accTrailing),
+            makeSettingRow(symbol: "rectangle.dashed.badge.record", tint: .systemPurple, title: screenRecordingRowLabel, subtitle: screenRecordingDescLabel, control: scrTrailing)
         ])
 
-        container.addSubview(headerStack)
-        container.addSubview(shortcutsSectionTitle)
-        container.addSubview(shortcutsCard)
-        container.addSubview(permissionsSectionTitle)
-        container.addSubview(permissionsCard)
+        content.addSubview(headerStack)
+        content.addSubview(shortcutsSectionTitle)
+        content.addSubview(shortcutsCard)
+        content.addSubview(permissionsSectionTitle)
+        content.addSubview(permissionsCard)
 
         NSLayoutConstraint.activate([
-            headerStack.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
-            headerStack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            headerStack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+            headerStack.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            headerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            headerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
 
             shortcutsSectionTitle.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 16),
-            shortcutsSectionTitle.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 28),
+            shortcutsSectionTitle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
 
             shortcutsCard.topAnchor.constraint(equalTo: shortcutsSectionTitle.bottomAnchor, constant: 6),
-            shortcutsCard.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            shortcutsCard.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+            shortcutsCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            shortcutsCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
 
             permissionsSectionTitle.topAnchor.constraint(equalTo: shortcutsCard.bottomAnchor, constant: 18),
-            permissionsSectionTitle.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 28),
+            permissionsSectionTitle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
 
             permissionsCard.topAnchor.constraint(equalTo: permissionsSectionTitle.bottomAnchor, constant: 6),
-            permissionsCard.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
-            permissionsCard.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24)
+            permissionsCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            permissionsCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            permissionsCard.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -24)
         ])
 
-        item.view = container
+        item.view = scrollView
         return item
     }
 
     // MARK: - Reusable Craft Components
+
+    private static var dynamicCardBorderColor: NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark ? NSColor.white.withAlphaComponent(0.11) : NSColor.black.withAlphaComponent(0.09)
+        }
+    }
+
+    private func makeScrollablePane() -> (NSScrollView, NSView) {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+
+        let doc = FlippedDocumentView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = doc
+
+        NSLayoutConstraint.activate([
+            doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+        ])
+        return (scroll, doc)
+    }
 
     private func makeHeaderStack(title: NSTextField, subtitle: NSTextField) -> NSStackView {
         title.font = NSFont.systemFont(ofSize: 20, weight: .semibold)
@@ -713,29 +764,49 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func styleSectionTitle(_ label: NSTextField) {
-        label.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        label.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
     }
 
-    private func makeSettingRow(title: NSTextField, subtitle: NSTextField?, control: NSView) -> NSView {
+    private func makeSettingRow(
+        symbol: String,
+        tint: NSColor,
+        title: NSTextField,
+        subtitle: NSTextField?,
+        control: NSView
+    ) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
 
-        title.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        let badge = NSView()
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 6
+        badge.layer?.backgroundColor = tint.withAlphaComponent(0.15).cgColor
+        badge.translatesAutoresizingMaskIntoConstraints = false
+
+        let symView = NSImageView()
+        let config = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)
+        symView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        symView.contentTintColor = tint
+        symView.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(symView)
+
+        title.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         title.textColor = .labelColor
 
         let textStack = NSStackView()
         textStack.orientation = .vertical
         textStack.alignment = .leading
-        textStack.spacing = 2
+        textStack.spacing = 1.5
         textStack.translatesAutoresizingMaskIntoConstraints = false
         textStack.addArrangedSubview(title)
 
         if let subtitle {
             subtitle.font = NSFont.systemFont(ofSize: 11)
             subtitle.textColor = .secondaryLabelColor
-            subtitle.preferredMaxLayoutWidth = 280
+            subtitle.preferredMaxLayoutWidth = 265
             textStack.addArrangedSubview(subtitle)
         }
 
@@ -743,14 +814,23 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         control.setContentHuggingPriority(.required, for: .horizontal)
         control.setContentCompressionResistancePriority(.required, for: .horizontal)
 
+        row.addSubview(badge)
         row.addSubview(textStack)
         row.addSubview(control)
 
         NSLayoutConstraint.activate([
+            badge.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
+            badge.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            badge.widthAnchor.constraint(equalToConstant: 26),
+            badge.heightAnchor.constraint(equalToConstant: 26),
+
+            symView.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+            symView.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+
             textStack.topAnchor.constraint(equalTo: row.topAnchor, constant: 10),
             textStack.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -10),
-            textStack.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
-            textStack.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -14),
+            textStack.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 11),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: control.leadingAnchor, constant: -12),
 
             control.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
             control.centerYAnchor.constraint(equalTo: row.centerYAnchor)
@@ -765,7 +845,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         card.layer?.cornerRadius = 12
         card.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         card.layer?.borderWidth = 0.5
-        card.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.3).cgColor
+        card.layer?.borderColor = Self.dynamicCardBorderColor.cgColor
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView()
@@ -785,7 +865,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 sepWrap.addSubview(sep)
                 NSLayoutConstraint.activate([
                     sepWrap.heightAnchor.constraint(equalToConstant: 1),
-                    sep.leadingAnchor.constraint(equalTo: sepWrap.leadingAnchor, constant: 14),
+                    sep.leadingAnchor.constraint(equalTo: sepWrap.leadingAnchor, constant: 51),
                     sep.trailingAnchor.constraint(equalTo: sepWrap.trailingAnchor, constant: -14),
                     sep.centerYAnchor.constraint(equalTo: sepWrap.centerYAnchor)
                 ])
@@ -809,8 +889,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             $0.removeFromSuperview()
         }
         for char in shortcut.displayString {
-            let cap = KeycapBadge(text: String(char))
-            stack.addArrangedSubview(cap)
+            stack.addArrangedSubview(KeycapBadge(text: String(char)))
         }
     }
 
@@ -830,7 +909,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         ]
         for (idx, text) in tabLabels.enumerated() where idx < tabView.tabViewItems.count {
             tabView.tabViewItems[idx].label = text
-            sidebarButtons[idx].title = text
+            sidebarButtons[idx].labelText = text
         }
 
         sidebarVersionPill.stringValue = "v\(updateChecker.currentVersion) · MIT"
@@ -850,7 +929,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         launchSwitch.state = launchAtLoginManager.isEnabled ? .on : .off
 
         displayModeTitleLabel.stringValue = L10n.text(zh: "展开模式", en: "Display Mode", language: lang)
-        displayModeSubtitleLabel.stringValue = L10n.text(zh: "刘海屏推荐「自动」或「聚合悬浮条」", en: "Auto uses floating bar on notched screens", language: lang)
+        displayModeSubtitleLabel.stringValue = L10n.text(zh: "刘海屏推荐「自动」或「悬浮条」", en: "Auto uses floating bar on notched screens", language: lang)
         displayModeSegment.setLabel(L10n.text(zh: "自动", en: "Auto", language: lang), forSegment: 0)
         displayModeSegment.setLabel(L10n.text(zh: "原位展开", en: "Inline", language: lang), forSegment: 1)
         displayModeSegment.setLabel(L10n.text(zh: "悬浮条", en: "Floating", language: lang), forSegment: 2)
@@ -895,11 +974,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             language: lang
         )
         layoutSearchField.placeholderString = L10n.text(zh: "筛选应用...", en: "Filter apps...", language: lang)
+        layoutFilterSegment.setLabel(L10n.text(zh: "全部", en: "All", language: lang), forSegment: 0)
+        layoutFilterSegment.setLabel(L10n.text(zh: "常驻", en: "Visible", language: lang), forSegment: 1)
+        layoutFilterSegment.setLabel(L10n.text(zh: "隐藏", en: "Hidden", language: lang), forSegment: 2)
+        layoutFilterSegment.setLabel(L10n.text(zh: "永久", en: "Always", language: lang), forSegment: 3)
+
         layoutBannerBox.isHidden = perms.accessibilityGranted
         layoutBannerHeightConstraint?.constant = perms.accessibilityGranted ? 0 : 44
+        layoutBannerTopConstraint?.constant = perms.accessibilityGranted ? 0 : 10
         layoutBannerLabel.stringValue = L10n.text(
-            zh: "授予「辅助功能」权限后即可一键切换分组（或按住 ⌘ 在菜单栏手动拖动）",
-            en: "Grant Accessibility for one-click moving (or ⌘-drag in the menu bar).",
+            zh: "授予「辅助功能」权限后即可一键切换分组（或按住 ⌘ 手动拖动）",
+            en: "Grant Accessibility for one-click moving (or ⌘-drag manually).",
             language: lang
         )
         layoutBannerButton.title = L10n.text(zh: "前往授权", en: "Grant", language: lang)
@@ -969,8 +1054,8 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         applyLayoutFilter()
     }
 
-    @objc private func sidebarNavClicked(_ sender: NSButton) {
-        selectPane(sender.tag)
+    @objc private func layoutFilterChanged() {
+        applyLayoutFilter()
     }
 
     @objc private func displayModeSegmentChanged() {
@@ -1109,6 +1194,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         filteredItems.count
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        HoverTableRowView()
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard row < filteredItems.count, let colID = tableColumn?.identifier.rawValue else { return nil }
         let item = filteredItems[row]
@@ -1156,7 +1245,6 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         let cell = NSTableCellView()
 
-        // Soft rounded icon well
         let iconWell = NSView()
         iconWell.wantsLayer = true
         iconWell.layer?.cornerRadius = 7
@@ -1233,37 +1321,101 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
 // MARK: - Helper Subviews
 
-private final class SidebarNavButton: NSButton {
+private final class FlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class HoverTableRowView: NSTableRowView {
+    private var isHovered = false {
+        didSet { needsDisplay = true }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        if isHovered {
+            NSColor.labelColor.withAlphaComponent(0.04).setFill()
+            bounds.fill()
+        }
+    }
+}
+
+private final class SidebarRowButton: NSView {
+    let navTag: Int
+    var onClick: ((Int) -> Void)?
+
+    var labelText: String = "" {
+        didSet { titleLabel.stringValue = labelText }
+    }
+
     var isSelectedNav: Bool = false {
         didSet { updateAppearance() }
     }
+
     private var isHovered: Bool = false {
         didSet { updateAppearance() }
     }
 
+    private let iconView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+
     init(symbolName: String, tag: Int) {
+        self.navTag = tag
         super.init(frame: .zero)
-        self.tag = tag
-        self.isBordered = false
-        self.imagePosition = .imageLeading
-        self.alignment = .left
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-        self.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+        iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(config)
-        self.wantsLayer = true
-        self.layer?.cornerRadius = 8
-        self.translatesAutoresizingMaskIntoConstraints = false
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(iconView)
+        addSubview(titleLabel)
+
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 32)
+            heightAnchor.constraint(equalToConstant: 34),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 18),
+            iconView.heightAnchor.constraint(equalToConstant: 18),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 9),
+            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
 
-        let area = NSTrackingArea(
+        addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
-        )
-        addTrackingArea(area)
+        ))
         updateAppearance()
     }
 
@@ -1282,35 +1434,28 @@ private final class SidebarNavButton: NSButton {
         isHovered = false
     }
 
-    private func updateAppearance() {
-        let cleanTitle = title.trimmingCharacters(in: .whitespaces)
-        if isSelectedNav {
-            layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-            contentTintColor = .white
-            attributedTitle = NSAttributedString(
-                string: "  \(cleanTitle)",
-                attributes: [
-                    .foregroundColor: NSColor.white,
-                    .font: NSFont.systemFont(ofSize: 13, weight: .medium)
-                ]
-            )
-        } else {
-            layer?.backgroundColor = isHovered
-                ? NSColor.labelColor.withAlphaComponent(0.06).cgColor
-                : NSColor.clear.cgColor
-            contentTintColor = .secondaryLabelColor
-            attributedTitle = NSAttributedString(
-                string: "  \(cleanTitle)",
-                attributes: [
-                    .foregroundColor: NSColor.labelColor,
-                    .font: NSFont.systemFont(ofSize: 13, weight: .regular)
-                ]
-            )
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        let loc = convert(event.locationInWindow, from: nil)
+        if bounds.contains(loc) {
+            onClick?(navTag)
         }
     }
 
-    override var title: String {
-        didSet { updateAppearance() }
+    private func updateAppearance() {
+        if isSelectedNav {
+            layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+            iconView.contentTintColor = .white
+            titleLabel.textColor = .white
+            titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        } else {
+            layer?.backgroundColor = isHovered
+                ? NSColor.labelColor.withAlphaComponent(0.065).cgColor
+                : NSColor.clear.cgColor
+            iconView.contentTintColor = .secondaryLabelColor
+            titleLabel.textColor = .labelColor
+            titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        }
     }
 }
 
@@ -1318,10 +1463,10 @@ private final class KeycapBadge: NSView {
     init(text: String) {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = 5
+        layer?.cornerRadius = 6
         layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
         layer?.borderWidth = 0.5
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
         translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: text)
@@ -1332,7 +1477,7 @@ private final class KeycapBadge: NSView {
         addSubview(label)
 
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 24),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: 25),
             heightAnchor.constraint(equalToConstant: 24),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
@@ -1362,8 +1507,8 @@ private final class StatusPillView: NSView {
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 20),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
             label.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
     }
