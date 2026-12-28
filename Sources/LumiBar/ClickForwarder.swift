@@ -91,6 +91,7 @@ final class ClickForwarder {
     }
 
     private func postClick(atX x: Double, y: Double) {
+        guard AXIsProcessTrusted() else { return }
         let point = CGPoint(x: x, y: y)
         guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
               let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
