@@ -118,15 +118,26 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         return rawTitle == "BentoBox" || rawTitle == "Clock"
     }
 
-    /// Human-friendly display label preferring ownerName, ignoring generic macOS "Item-N" window titles.
+    /// Human-friendly display label preferring ownerName, normalizing macOS system items & stripping "Item-N".
     public var displayName: String {
         let cleanedTitle = Self.meaningfulTitle(title)
+        if bundleIdentifier == "com.apple.TextInputMenuAgent" || ownerName == "TextInputMenuAgent" {
+            return "输入法 / Input Source"
+        }
         if bundleIdentifier == "com.apple.controlcenter", let cleanedTitle {
-            if cleanedTitle == "BentoBox" {
-                return ownerName.isEmpty ? "Control Center" : ownerName
-            }
-            if cleanedTitle == "Clock" {
-                return ownerName.isEmpty ? "Clock" : "\(ownerName) — Clock"
+            switch cleanedTitle {
+            case "BentoBox": return "控制中心"
+            case "Clock": return "时钟"
+            case "Sound": return "声音"
+            case "WiFi": return "Wi-Fi"
+            case "Bluetooth": return "蓝牙"
+            case "Battery": return "电池"
+            case "FocusModes": return "专注模式"
+            case "NowPlaying": return "播放中"
+            case "ScreenMirroring": return "隔空投屏"
+            case "AirDrop": return "隔空投送"
+            case "Display": return "显示器"
+            default: return cleanedTitle
             }
         }
         if !ownerName.isEmpty {
@@ -139,6 +150,28 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
             return cleanedTitle
         }
         return bundleIdentifier ?? "Unknown Item"
+    }
+
+    /// Suggested SF Symbol name for macOS system items whose app bundle has no user-facing icon.
+    public var systemSymbolName: String? {
+        if bundleIdentifier == "com.apple.TextInputMenuAgent" || ownerName == "TextInputMenuAgent" {
+            return "character.textbox"
+        }
+        if bundleIdentifier == "com.apple.controlcenter", let raw = Self.meaningfulTitle(title) {
+            switch raw {
+            case "BentoBox": return "switch.2"
+            case "Clock": return "clock.fill"
+            case "Sound": return "speaker.wave.2.fill"
+            case "WiFi": return "wifi"
+            case "Bluetooth": return "dot.radiowaves.left.and.right"
+            case "Battery": return "battery.100"
+            case "FocusModes": return "moon.fill"
+            case "NowPlaying": return "play.circle.fill"
+            case "ScreenMirroring": return "rectangle.on.rectangle"
+            default: return "slider.horizontal.3"
+            }
+        }
+        return nil
     }
 
     private static func meaningfulTitle(_ raw: String?) -> String? {

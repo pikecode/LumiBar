@@ -340,6 +340,10 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     }
 
     private func fallbackIcon(for item: BarItemDescriptor) -> NSImage {
+        if let sym = item.systemSymbolName,
+           let img = NSImage(systemSymbolName: sym, accessibilityDescription: item.displayName) {
+            return img
+        }
         if let bundleID = item.bundleIdentifier,
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: url.path)

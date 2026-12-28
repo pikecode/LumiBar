@@ -322,10 +322,19 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         sidebarVersionPill.font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
         sidebarVersionPill.textColor = .secondaryLabelColor
         sidebarVersionPill.alignment = .center
-        sidebarVersionPill.wantsLayer = true
-        sidebarVersionPill.layer?.cornerRadius = 9
-        sidebarVersionPill.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
         sidebarVersionPill.translatesAutoresizingMaskIntoConstraints = false
+
+        let versionWrap = NSView()
+        versionWrap.wantsLayer = true
+        versionWrap.layer?.cornerRadius = 10
+        versionWrap.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        versionWrap.translatesAutoresizingMaskIntoConstraints = false
+        versionWrap.addSubview(sidebarVersionPill)
+        NSLayoutConstraint.activate([
+            sidebarVersionPill.leadingAnchor.constraint(equalTo: versionWrap.leadingAnchor, constant: 10),
+            sidebarVersionPill.trailingAnchor.constraint(equalTo: versionWrap.trailingAnchor, constant: -10),
+            sidebarVersionPill.centerYAnchor.constraint(equalTo: versionWrap.centerYAnchor)
+        ])
 
         let navStack = NSStackView()
         navStack.orientation = .vertical
@@ -346,14 +355,18 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         footerDivider.translatesAutoresizingMaskIntoConstraints = false
 
         sidebarUpdateButton.bezelStyle = .rounded
-        sidebarUpdateButton.controlSize = .small
+        sidebarUpdateButton.controlSize = .regular
+        let updateIconConfig = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
+        sidebarUpdateButton.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)?
+            .withSymbolConfiguration(updateIconConfig)
+        sidebarUpdateButton.imagePosition = .imageLeading
         sidebarUpdateButton.target = self
         sidebarUpdateButton.action = #selector(checkUpdatesClicked)
         sidebarUpdateButton.translatesAutoresizingMaskIntoConstraints = false
 
         vfx.addSubview(iconContainer)
         vfx.addSubview(titleLabel)
-        vfx.addSubview(sidebarVersionPill)
+        vfx.addSubview(versionWrap)
         vfx.addSubview(navStack)
         vfx.addSubview(footerDivider)
         vfx.addSubview(sidebarUpdateButton)
@@ -367,19 +380,19 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             titleLabel.topAnchor.constraint(equalTo: iconContainer.bottomAnchor, constant: 10),
             titleLabel.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
 
-            sidebarVersionPill.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
-            sidebarVersionPill.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
-            sidebarVersionPill.widthAnchor.constraint(greaterThanOrEqualToConstant: 90),
-            sidebarVersionPill.heightAnchor.constraint(equalToConstant: 19),
+            versionWrap.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
+            versionWrap.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
+            versionWrap.heightAnchor.constraint(equalToConstant: 20),
 
-            navStack.topAnchor.constraint(equalTo: sidebarVersionPill.bottomAnchor, constant: 24),
+            navStack.topAnchor.constraint(equalTo: versionWrap.bottomAnchor, constant: 24),
             navStack.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
 
             footerDivider.leadingAnchor.constraint(equalTo: vfx.leadingAnchor, constant: 16),
             footerDivider.trailingAnchor.constraint(equalTo: vfx.trailingAnchor, constant: -16),
             footerDivider.bottomAnchor.constraint(equalTo: sidebarUpdateButton.topAnchor, constant: -12),
 
-            sidebarUpdateButton.centerXAnchor.constraint(equalTo: vfx.centerXAnchor),
+            sidebarUpdateButton.leadingAnchor.constraint(equalTo: vfx.leadingAnchor, constant: 16),
+            sidebarUpdateButton.trailingAnchor.constraint(equalTo: vfx.trailingAnchor, constant: -16),
             sidebarUpdateButton.bottomAnchor.constraint(equalTo: vfx.bottomAnchor, constant: -16)
         ])
 
@@ -548,21 +561,22 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         tableCard.translatesAutoresizingMaskIntoConstraints = false
 
         let appCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
-        appCol.width = 280
+        appCol.width = 290
         appCol.minWidth = 170
         let zoneCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("zone"))
-        zoneCol.width = 200
-        zoneCol.minWidth = 185
-        zoneCol.maxWidth = 215
+        zoneCol.width = 186
+        zoneCol.minWidth = 176
+        zoneCol.maxWidth = 196
 
         layoutTableView.addTableColumn(appCol)
         layoutTableView.addTableColumn(zoneCol)
         layoutTableView.headerView = nil
+        layoutTableView.style = .plain
+        layoutTableView.usesAlternatingRowBackgroundColors = false
         layoutTableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
-        layoutTableView.rowHeight = 46
-        layoutTableView.intercellSpacing = NSSize(width: 0, height: 1)
-        layoutTableView.gridStyleMask = [.solidHorizontalGridLineMask]
-        layoutTableView.gridColor = NSColor.separatorColor.withAlphaComponent(0.16)
+        layoutTableView.rowHeight = 54
+        layoutTableView.intercellSpacing = .zero
+        layoutTableView.gridStyleMask = []
         layoutTableView.backgroundColor = .clear
         layoutTableView.selectionHighlightStyle = .none
         layoutTableView.dataSource = self
@@ -570,8 +584,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         layoutScrollView.documentView = layoutTableView
         layoutScrollView.hasVerticalScroller = true
+        layoutScrollView.autohidesScrollers = true
         layoutScrollView.drawsBackground = false
         layoutScrollView.borderType = .noBorder
+        layoutScrollView.automaticallyAdjustsContentInsets = false
+        layoutScrollView.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
         layoutScrollView.translatesAutoresizingMaskIntoConstraints = false
         tableCard.addSubview(layoutScrollView)
 
@@ -1039,8 +1056,15 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     private func updateLayoutCountLabel() {
         let lang = settingsStore.load().language
+        let visibleCount = allDiscoveredItems.filter { $0.section == .visible && !$0.isSystemLocked }.count
         let hiddenCount = allDiscoveredItems.filter { $0.section == .hidden }.count
         let alwaysCount = allDiscoveredItems.filter { $0.section == .alwaysHidden }.count
+
+        layoutFilterSegment.setLabel(L10n.text(zh: "全部 (\(allDiscoveredItems.count))", en: "All (\(allDiscoveredItems.count))", language: lang), forSegment: 0)
+        layoutFilterSegment.setLabel(L10n.text(zh: "常驻 (\(visibleCount))", en: "Visible (\(visibleCount))", language: lang), forSegment: 1)
+        layoutFilterSegment.setLabel(L10n.text(zh: "隐藏 (\(hiddenCount))", en: "Hidden (\(hiddenCount))", language: lang), forSegment: 2)
+        layoutFilterSegment.setLabel(L10n.text(zh: "永久 (\(alwaysCount))", en: "Always (\(alwaysCount))", language: lang), forSegment: 3)
+
         layoutCountLabel.stringValue = L10n.text(
             zh: "共 \(allDiscoveredItems.count) 项 · 隐藏 \(hiddenCount) · 永久 \(alwaysCount)",
             en: "\(allDiscoveredItems.count) items · \(hiddenCount) hidden · \(alwaysCount) always",
@@ -1219,26 +1243,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 return wrapper
             }
 
-            let labels = [
-                L10n.text(zh: "常驻", en: "Visible", language: lang),
-                L10n.text(zh: "隐藏", en: "Hidden", language: lang),
-                L10n.text(zh: "永久", en: "Always", language: lang)
-            ]
-            let seg = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: self, action: #selector(sectionSegmentChanged(_:)))
-            seg.segmentStyle = .rounded
-            seg.controlSize = .small
-            seg.tag = row
-            switch item.section {
-            case .visible: seg.selectedSegment = 0
-            case .hidden: seg.selectedSegment = 1
-            case .alwaysHidden: seg.selectedSegment = 2
+            let switcher = SectionPillSwitcher(
+                selectedSection: item.section,
+                language: lang
+            ) { [weak self] target in
+                guard target != item.section else { return }
+                self?.applySectionChange(item: item, to: target)
             }
-            seg.translatesAutoresizingMaskIntoConstraints = false
-            wrapper.addSubview(seg)
+            wrapper.addSubview(switcher)
             NSLayoutConstraint.activate([
-                seg.centerYAnchor.constraint(equalTo: wrapper.centerYAnchor),
-                seg.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -12),
-                seg.leadingAnchor.constraint(greaterThanOrEqualTo: wrapper.leadingAnchor, constant: 4)
+                switcher.centerYAnchor.constraint(equalTo: wrapper.centerYAnchor),
+                switcher.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -14)
             ])
             return wrapper
         }
@@ -1247,7 +1262,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         let iconWell = NSView()
         iconWell.wantsLayer = true
-        iconWell.layer?.cornerRadius = 7
+        iconWell.layer?.cornerRadius = 8
         iconWell.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
         iconWell.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1255,6 +1270,11 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         iconView.imageScaling = .scaleProportionallyDown
         if let captured = discoveredIcons[item.id] {
             iconView.image = captured
+        } else if let symbolName = item.systemSymbolName {
+            let symConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+            iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: item.displayName)?
+                .withSymbolConfiguration(symConfig)
+            iconView.contentTintColor = item.isSystemLocked ? .secondaryLabelColor : .controlAccentColor
         } else if let bundleID = item.bundleIdentifier,
                   let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             iconView.image = NSWorkspace.shared.icon(forFile: appURL.path)
@@ -1272,31 +1292,31 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         let stateLabel = NSTextField(labelWithString: item.isSystemLocked
             ? L10n.text(zh: "macOS 固定项（可在系统设置 → 控制中心调整）", en: "Locked by macOS (adjust in System Settings)", language: lang)
             : sectionSubtitle(item.section, lang: lang))
-        stateLabel.font = NSFont.systemFont(ofSize: 10.5)
+        stateLabel.font = NSFont.systemFont(ofSize: 11)
         stateLabel.textColor = item.isSystemLocked ? .tertiaryLabelColor : sectionTint(item.section)
         stateLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let textStack = NSStackView(views: [titleLabel, stateLabel])
         textStack.orientation = .vertical
         textStack.alignment = .leading
-        textStack.spacing = 1
+        textStack.spacing = 2
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
         cell.addSubview(iconWell)
         cell.addSubview(textStack)
         NSLayoutConstraint.activate([
-            iconWell.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 12),
+            iconWell.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14),
             iconWell.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            iconWell.widthAnchor.constraint(equalToConstant: 28),
-            iconWell.heightAnchor.constraint(equalToConstant: 28),
+            iconWell.widthAnchor.constraint(equalToConstant: 32),
+            iconWell.heightAnchor.constraint(equalToConstant: 32),
 
             iconView.centerXAnchor.constraint(equalTo: iconWell.centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: iconWell.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 20),
-            iconView.heightAnchor.constraint(equalToConstant: 20),
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22),
 
-            textStack.leadingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 10),
-            textStack.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -6),
+            textStack.leadingAnchor.constraint(equalTo: iconWell.trailingAnchor, constant: 11),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -8),
             textStack.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
         ])
         return cell
@@ -1330,12 +1350,17 @@ private final class HoverTableRowView: NSTableRowView {
         didSet { needsDisplay = true }
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        isHovered = false
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach { removeTrackingArea($0) }
         addTrackingArea(NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
             owner: self,
             userInfo: nil
         ))
@@ -1352,10 +1377,118 @@ private final class HoverTableRowView: NSTableRowView {
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        super.drawBackground(in: dirtyRect)
         if isHovered {
-            NSColor.labelColor.withAlphaComponent(0.04).setFill()
+            NSColor.labelColor.withAlphaComponent(0.035).setFill()
             bounds.fill()
+        }
+        // Subtle inset bottom separator aligned with text start
+        NSColor.separatorColor.withAlphaComponent(0.18).setFill()
+        NSRect(x: 56, y: bounds.height - 0.5, width: max(0, bounds.width - 70), height: 0.5).fill()
+    }
+}
+
+/// Tactile 3-way pill switcher (Visible / Hidden / Always) with distinct active color pills.
+private final class SectionPillSwitcher: NSView {
+    private let sections: [BarSection] = [.visible, .hidden, .alwaysHidden]
+    private var selectedSection: BarSection
+    private let onSelect: (BarSection) -> Void
+    private var buttons: [NSButton] = []
+
+    init(selectedSection: BarSection, language: AppLanguage, onSelect: @escaping (BarSection) -> Void) {
+        self.selectedSection = selectedSection
+        self.onSelect = onSelect
+        super.init(frame: .zero)
+
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let titles = [
+            L10n.text(zh: "常驻", en: "Visible", language: language),
+            L10n.text(zh: "隐藏", en: "Hidden", language: language),
+            L10n.text(zh: "永久", en: "Always", language: language)
+        ]
+
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 2
+        stack.distribution = .fillEqually
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for (idx, title) in titles.enumerated() {
+            let btn = NSButton(title: title, target: self, action: #selector(segmentTapped(_:)))
+            btn.tag = idx
+            btn.isBordered = false
+            btn.wantsLayer = true
+            btn.layer?.cornerRadius = 6
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                btn.widthAnchor.constraint(equalToConstant: 48),
+                btn.heightAnchor.constraint(equalToConstant: 22)
+            ])
+            buttons.append(btn)
+            stack.addArrangedSubview(btn)
+        }
+
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 26),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2)
+        ])
+
+        updateStyles()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func segmentTapped(_ sender: NSButton) {
+        let idx = sender.tag
+        guard idx >= 0, idx < sections.count else { return }
+        let target = sections[idx]
+        selectedSection = target
+        updateStyles()
+        onSelect(target)
+    }
+
+    private func updateStyles() {
+        for (idx, btn) in buttons.enumerated() {
+            let section = sections[idx]
+            let isSelected = (section == selectedSection)
+            if isSelected {
+                switch section {
+                case .visible:
+                    btn.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+                    btn.attributedTitle = NSAttributedString(
+                        string: btn.title,
+                        attributes: [.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                    )
+                case .hidden:
+                    btn.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+                    btn.attributedTitle = NSAttributedString(
+                        string: btn.title,
+                        attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                    )
+                case .alwaysHidden:
+                    btn.layer?.backgroundColor = NSColor.systemOrange.cgColor
+                    btn.attributedTitle = NSAttributedString(
+                        string: btn.title,
+                        attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                    )
+                }
+            } else {
+                btn.layer?.backgroundColor = NSColor.clear.cgColor
+                btn.attributedTitle = NSAttributedString(
+                    string: btn.title,
+                    attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 11.5, weight: .regular)]
+                )
+            }
         }
     }
 }

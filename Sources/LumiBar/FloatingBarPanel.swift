@@ -253,6 +253,10 @@ final class FloatingBarPanel: NSPanel {
     }
 
     private func fallbackIcon(for item: BarItemDescriptor) -> NSImage {
+        if let sym = item.systemSymbolName,
+           let img = NSImage(systemSymbolName: sym, accessibilityDescription: item.displayName) {
+            return img
+        }
         if let bundleID = item.bundleIdentifier,
            let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: appURL.path)
