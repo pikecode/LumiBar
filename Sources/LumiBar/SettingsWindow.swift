@@ -24,7 +24,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     // Sidebar controls
     private let sidebarButtons: [SidebarRowButton]
     private let sidebarVersionPill = NSTextField(labelWithString: "")
-    private let sidebarUpdateButton = NSButton(title: "", target: nil, action: nil)
+    private let sidebarUpdateButton = ActionPillButton(symbolName: "arrow.triangle.2.circlepath", style: .subtle, height: 30)
 
     // Pane 0: General
     private let generalHeaderLabel = NSTextField(labelWithString: "")
@@ -36,7 +36,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     private let displayModeTitleLabel = NSTextField(labelWithString: "")
     private let displayModeSubtitleLabel = NSTextField(labelWithString: "")
-    private let displayModeSegment = NSSegmentedControl()
+    private let displayModeTabs = ModernSegmentedTabs(count: 3, height: 28)
 
     private let hoverTitleLabel = NSTextField(labelWithString: "")
     private let hoverSubtitleLabel = NSTextField(labelWithString: "")
@@ -52,7 +52,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let appearanceSectionTitle = NSTextField(labelWithString: "")
     private let spacingTitleLabel = NSTextField(labelWithString: "")
     private let spacingSubtitleLabel = NSTextField(labelWithString: "")
-    private let spacingSegment = NSSegmentedControl()
+    private let spacingTabs = ModernSegmentedTabs(count: 3, height: 28)
     private let languageTitleLabel = NSTextField(labelWithString: "")
     private let languagePopup = NSPopUpButton()
 
@@ -60,17 +60,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let layoutHeaderLabel = NSTextField(labelWithString: "")
     private let layoutSubheaderLabel = NSTextField(labelWithString: "")
     private let layoutSearchField = NSSearchField()
-    private let layoutFilterSegment = NSSegmentedControl()
+    private let layoutFilterTabs = ModernSegmentedTabs(count: 4, height: 30)
     private let layoutBannerBox = NSView()
     private let layoutBannerLabel = NSTextField(wrappingLabelWithString: "")
-    private let layoutBannerButton = NSButton(title: "", target: nil, action: nil)
+    private let layoutBannerButton = ActionPillButton(symbolName: "lock.open.fill", style: .warning, height: 26)
     private var layoutBannerHeightConstraint: NSLayoutConstraint?
     private var layoutBannerTopConstraint: NSLayoutConstraint?
     private let layoutTableView = NSTableView()
     private let layoutScrollView = NSScrollView()
     private let layoutCountLabel = NSTextField(labelWithString: "")
-    private let arrangeDividersButton = NSButton(title: "", target: nil, action: nil)
-    private let refreshLayoutButton = NSButton(title: "", target: nil, action: nil)
+    private let arrangeDividersButton = ActionPillButton(symbolName: "rectangle.split.3x1", style: .secondary, height: 28)
+    private let refreshLayoutButton = ActionPillButton(symbolName: "arrow.clockwise", style: .accent, height: 28)
     private var allDiscoveredItems: [BarItemDescriptor] = []
     private var filteredItems: [BarItemDescriptor] = []
     private var discoveredIcons: [String: NSImage] = [:]
@@ -91,12 +91,12 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let accessibilityRowLabel = NSTextField(labelWithString: "")
     private let accessibilityDescLabel = NSTextField(wrappingLabelWithString: "")
     private let accessibilityStatusPill = StatusPillView()
-    private let accessibilityButton = NSButton(title: "", target: nil, action: nil)
+    private let accessibilityButton = ActionPillButton(symbolName: "arrow.up.right", style: .secondary, height: 26)
 
     private let screenRecordingRowLabel = NSTextField(labelWithString: "")
     private let screenRecordingDescLabel = NSTextField(wrappingLabelWithString: "")
     private let screenRecordingStatusPill = StatusPillView()
-    private let screenRecordingButton = NSButton(title: "", target: nil, action: nil)
+    private let screenRecordingButton = ActionPillButton(symbolName: "arrow.up.right", style: .secondary, height: 26)
 
     init(
         settingsStore: BarSettingsStore,
@@ -195,7 +195,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             ? allDiscoveredItems
             : BarItemMatcher.search(query: q, in: allDiscoveredItems).map(\.item)
 
-        switch layoutFilterSegment.selectedSegment {
+        switch layoutFilterTabs.selectedIndex {
         case 1:
             base = base.filter { $0.section == .visible && !$0.isSystemLocked }
         case 2:
@@ -354,15 +354,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         footerDivider.boxType = .separator
         footerDivider.translatesAutoresizingMaskIntoConstraints = false
 
-        sidebarUpdateButton.bezelStyle = .rounded
-        sidebarUpdateButton.controlSize = .regular
-        let updateIconConfig = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
-        sidebarUpdateButton.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)?
-            .withSymbolConfiguration(updateIconConfig)
-        sidebarUpdateButton.imagePosition = .imageLeading
-        sidebarUpdateButton.target = self
-        sidebarUpdateButton.action = #selector(checkUpdatesClicked)
-        sidebarUpdateButton.translatesAutoresizingMaskIntoConstraints = false
+        sidebarUpdateButton.onClick = { [weak self] in
+            self?.checkUpdatesClicked()
+        }
 
         vfx.addSubview(iconContainer)
         vfx.addSubview(titleLabel)
@@ -411,12 +405,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         launchSwitch.target = self
         launchSwitch.action = #selector(launchAtLoginChanged)
 
-        displayModeSegment.segmentCount = 3
-        displayModeSegment.trackingMode = .selectOne
-        displayModeSegment.segmentStyle = .rounded
-        displayModeSegment.controlSize = .small
-        displayModeSegment.target = self
-        displayModeSegment.action = #selector(displayModeSegmentChanged)
+        displayModeTabs.onSelect = { [weak self] idx in
+            self?.displayModeIndexChanged(idx)
+        }
 
         hoverSwitch.controlSize = .small
         hoverSwitch.target = self
@@ -432,25 +423,22 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         let behaviorCard = makeGroupedCard(rows: [
             makeSettingRow(symbol: "power", tint: .systemBlue, title: launchTitleLabel, subtitle: launchSubtitleLabel, control: launchSwitch),
-            makeSettingRow(symbol: "macwindow.on.rectangle", tint: .systemIndigo, title: displayModeTitleLabel, subtitle: displayModeSubtitleLabel, control: displayModeSegment),
+            makeSettingRow(symbol: "macwindow.on.rectangle", tint: .systemIndigo, title: displayModeTitleLabel, subtitle: displayModeSubtitleLabel, control: displayModeTabs),
             makeSettingRow(symbol: "cursorarrow.motionlines", tint: .systemTeal, title: hoverTitleLabel, subtitle: hoverSubtitleLabel, control: hoverSwitch),
             makeSettingRow(symbol: "timer", tint: .systemOrange, title: autoCollapseTitleLabel, subtitle: nil, control: autoCollapsePopup),
             makeSettingRow(symbol: "option", tint: .systemPurple, title: optionPeekTitleLabel, subtitle: optionPeekSubtitleLabel, control: optionPeekSwitch)
         ])
 
-        spacingSegment.segmentCount = 3
-        spacingSegment.trackingMode = .selectOne
-        spacingSegment.segmentStyle = .rounded
-        spacingSegment.controlSize = .small
-        spacingSegment.target = self
-        spacingSegment.action = #selector(spacingSegmentChanged)
+        spacingTabs.onSelect = { [weak self] idx in
+            self?.spacingIndexChanged(idx)
+        }
 
         languagePopup.controlSize = .small
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
 
         let appearanceCard = makeGroupedCard(rows: [
-            makeSettingRow(symbol: "arrow.left.and.right.square.fill", tint: .systemCyan, title: spacingTitleLabel, subtitle: spacingSubtitleLabel, control: spacingSegment),
+            makeSettingRow(symbol: "arrow.left.and.right.square.fill", tint: .systemCyan, title: spacingTitleLabel, subtitle: spacingSubtitleLabel, control: spacingTabs),
             makeSettingRow(symbol: "globe", tint: .systemGreen, title: languageTitleLabel, subtitle: nil, control: languagePopup)
         ])
 
@@ -500,14 +488,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         layoutSearchField.delegate = self
         layoutSearchField.translatesAutoresizingMaskIntoConstraints = false
 
-        layoutFilterSegment.segmentCount = 4
-        layoutFilterSegment.trackingMode = .selectOne
-        layoutFilterSegment.segmentStyle = .rounded
-        layoutFilterSegment.controlSize = .small
-        layoutFilterSegment.selectedSegment = 0
-        layoutFilterSegment.target = self
-        layoutFilterSegment.action = #selector(layoutFilterChanged)
-        layoutFilterSegment.translatesAutoresizingMaskIntoConstraints = false
+        layoutFilterTabs.onSelect = { [weak self] _ in
+            self?.applyLayoutFilter()
+        }
 
         // Permission banner
         layoutBannerBox.wantsLayer = true
@@ -527,11 +510,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         layoutBannerLabel.preferredMaxLayoutWidth = 340
         layoutBannerLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        layoutBannerButton.bezelStyle = .rounded
-        layoutBannerButton.controlSize = .small
-        layoutBannerButton.target = self
-        layoutBannerButton.action = #selector(grantAccessibilityClicked)
-        layoutBannerButton.translatesAutoresizingMaskIntoConstraints = false
+        layoutBannerButton.onClick = { [weak self] in
+            self?.grantAccessibilityClicked()
+        }
 
         layoutBannerBox.addSubview(bannerIcon)
         layoutBannerBox.addSubview(layoutBannerLabel)
@@ -603,21 +584,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         layoutCountLabel.textColor = .secondaryLabelColor
         layoutCountLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        arrangeDividersButton.bezelStyle = .rounded
-        arrangeDividersButton.controlSize = .small
-        arrangeDividersButton.target = self
-        arrangeDividersButton.action = #selector(arrangeDividersClicked)
-        arrangeDividersButton.translatesAutoresizingMaskIntoConstraints = false
+        arrangeDividersButton.onClick = { [weak self] in
+            self?.arrangeDividersClicked()
+        }
 
-        refreshLayoutButton.bezelStyle = .rounded
-        refreshLayoutButton.controlSize = .small
-        refreshLayoutButton.target = self
-        refreshLayoutButton.action = #selector(refreshLayoutClicked)
-        refreshLayoutButton.translatesAutoresizingMaskIntoConstraints = false
+        refreshLayoutButton.onClick = { [weak self] in
+            self?.refreshLayoutClicked()
+        }
 
         container.addSubview(headerStack)
         container.addSubview(layoutSearchField)
-        container.addSubview(layoutFilterSegment)
+        container.addSubview(layoutFilterTabs)
         container.addSubview(layoutBannerBox)
         container.addSubview(tableCard)
         container.addSubview(layoutCountLabel)
@@ -625,7 +602,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         container.addSubview(refreshLayoutButton)
 
         let bannerHeight = layoutBannerBox.heightAnchor.constraint(equalToConstant: 44)
-        let bannerTop = layoutBannerBox.topAnchor.constraint(equalTo: layoutFilterSegment.bottomAnchor, constant: 10)
+        let bannerTop = layoutBannerBox.topAnchor.constraint(equalTo: layoutFilterTabs.bottomAnchor, constant: 10)
         self.layoutBannerHeightConstraint = bannerHeight
         self.layoutBannerTopConstraint = bannerTop
 
@@ -638,8 +615,8 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             layoutSearchField.centerYAnchor.constraint(equalTo: headerStack.centerYAnchor),
             layoutSearchField.widthAnchor.constraint(equalToConstant: 170),
 
-            layoutFilterSegment.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 12),
-            layoutFilterSegment.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
+            layoutFilterTabs.topAnchor.constraint(equalTo: headerStack.bottomAnchor, constant: 12),
+            layoutFilterTabs.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
 
             bannerTop,
             layoutBannerBox.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
@@ -688,15 +665,13 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             makeSettingRow(symbol: "eye.slash.fill", tint: .systemOrange, title: alwaysHiddenShortcutRowLabel, subtitle: nil, control: alwaysHiddenShortcutCaps)
         ])
 
-        accessibilityButton.bezelStyle = .rounded
-        accessibilityButton.controlSize = .small
-        accessibilityButton.target = self
-        accessibilityButton.action = #selector(grantAccessibilityClicked)
+        accessibilityButton.onClick = { [weak self] in
+            self?.grantAccessibilityClicked()
+        }
 
-        screenRecordingButton.bezelStyle = .rounded
-        screenRecordingButton.controlSize = .small
-        screenRecordingButton.target = self
-        screenRecordingButton.action = #selector(grantScreenRecordingClicked)
+        screenRecordingButton.onClick = { [weak self] in
+            self?.grantScreenRecordingClicked()
+        }
 
         let accTrailing = NSStackView(views: [accessibilityStatusPill, accessibilityButton])
         accTrailing.spacing = 8
@@ -930,7 +905,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         }
 
         sidebarVersionPill.stringValue = "v\(updateChecker.currentVersion) · MIT"
-        sidebarUpdateButton.title = L10n.text(zh: "检查更新", en: "Check Updates", language: lang)
+        sidebarUpdateButton.labelText = L10n.text(zh: "检查更新", en: "Check Updates", language: lang)
 
         // Pane 0: General
         generalHeaderLabel.stringValue = tabLabels[0]
@@ -947,10 +922,12 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         displayModeTitleLabel.stringValue = L10n.text(zh: "展开模式", en: "Display Mode", language: lang)
         displayModeSubtitleLabel.stringValue = L10n.text(zh: "刘海屏推荐「自动」或「悬浮条」", en: "Auto uses floating bar on notched screens", language: lang)
-        displayModeSegment.setLabel(L10n.text(zh: "自动", en: "Auto", language: lang), forSegment: 0)
-        displayModeSegment.setLabel(L10n.text(zh: "原位展开", en: "Inline", language: lang), forSegment: 1)
-        displayModeSegment.setLabel(L10n.text(zh: "悬浮条", en: "Floating", language: lang), forSegment: 2)
-        displayModeSegment.selectedSegment = BarDisplayMode.allCases.firstIndex(of: settings.displayMode) ?? 0
+        displayModeTabs.setLabels([
+            L10n.text(zh: "自动", en: "Auto", language: lang),
+            L10n.text(zh: "原位展开", en: "Inline", language: lang),
+            L10n.text(zh: "悬浮条", en: "Floating", language: lang)
+        ])
+        displayModeTabs.selectedIndex = BarDisplayMode.allCases.firstIndex(of: settings.displayMode) ?? 0
 
         hoverTitleLabel.stringValue = L10n.text(zh: "悬停菜单栏自动展开", en: "Hover Menu Bar to Expand", language: lang)
         hoverSubtitleLabel.stringValue = L10n.text(zh: "光标移入顶部菜单栏停留 0.3 秒自动展开", en: "Dwell 0.3s in the top menu bar to reveal items", language: lang)
@@ -973,10 +950,12 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         appearanceSectionTitle.stringValue = L10n.text(zh: "外观与语言", en: "APPEARANCE & LANGUAGE", language: lang)
         spacingTitleLabel.stringValue = L10n.text(zh: "菜单栏图标间距", en: "Icon Spacing", language: lang)
         spacingSubtitleLabel.stringValue = L10n.text(zh: "紧凑模式可为刘海屏多腾出 4–5 个图标空间", en: "Compact spacing frees room for 4–5 extra icons", language: lang)
-        spacingSegment.setLabel(L10n.text(zh: "默认", en: "Default", language: lang), forSegment: 0)
-        spacingSegment.setLabel(L10n.text(zh: "紧凑", en: "Compact", language: lang), forSegment: 1)
-        spacingSegment.setLabel(L10n.text(zh: "超紧", en: "Ultra", language: lang), forSegment: 2)
-        spacingSegment.selectedSegment = MenuBarSpacingPreset.allCases.firstIndex(of: settings.spacingPreset) ?? 0
+        spacingTabs.setLabels([
+            L10n.text(zh: "默认", en: "Default", language: lang),
+            L10n.text(zh: "紧凑", en: "Compact", language: lang),
+            L10n.text(zh: "超紧", en: "Ultra", language: lang)
+        ])
+        spacingTabs.selectedIndex = MenuBarSpacingPreset.allCases.firstIndex(of: settings.spacingPreset) ?? 0
 
         languageTitleLabel.stringValue = L10n.text(zh: "界面语言", en: "Interface Language", language: lang)
         languagePopup.removeAllItems()
@@ -991,10 +970,6 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             language: lang
         )
         layoutSearchField.placeholderString = L10n.text(zh: "筛选应用...", en: "Filter apps...", language: lang)
-        layoutFilterSegment.setLabel(L10n.text(zh: "全部", en: "All", language: lang), forSegment: 0)
-        layoutFilterSegment.setLabel(L10n.text(zh: "常驻", en: "Visible", language: lang), forSegment: 1)
-        layoutFilterSegment.setLabel(L10n.text(zh: "隐藏", en: "Hidden", language: lang), forSegment: 2)
-        layoutFilterSegment.setLabel(L10n.text(zh: "永久", en: "Always", language: lang), forSegment: 3)
 
         layoutBannerBox.isHidden = perms.accessibilityGranted
         layoutBannerHeightConstraint?.constant = perms.accessibilityGranted ? 0 : 44
@@ -1004,9 +979,9 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             en: "Grant Accessibility for one-click moving (or ⌘-drag manually).",
             language: lang
         )
-        layoutBannerButton.title = L10n.text(zh: "前往授权", en: "Grant", language: lang)
-        arrangeDividersButton.title = L10n.text(zh: "展开分隔符", en: "Show Dividers", language: lang)
-        refreshLayoutButton.title = L10n.text(zh: "刷新列表", en: "Refresh", language: lang)
+        layoutBannerButton.labelText = L10n.text(zh: "前往授权", en: "Grant", language: lang)
+        arrangeDividersButton.labelText = L10n.text(zh: "展开分隔符", en: "Show Dividers", language: lang)
+        refreshLayoutButton.labelText = L10n.text(zh: "刷新列表", en: "Refresh", language: lang)
         updateLayoutCountLabel()
 
         // Pane 2: Shortcuts & Privacy
@@ -1037,7 +1012,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 : L10n.text(zh: "未授权", en: "Not Set", language: lang),
             tint: perms.accessibilityGranted ? .systemGreen : .systemOrange
         )
-        accessibilityButton.title = L10n.text(zh: "打开设置", en: "Open", language: lang)
+        accessibilityButton.labelText = L10n.text(zh: "打开设置", en: "Open", language: lang)
 
         screenRecordingRowLabel.stringValue = L10n.text(zh: "屏幕录制", en: "Screen Recording", language: lang)
         screenRecordingDescLabel.stringValue = L10n.text(
@@ -1051,7 +1026,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 : L10n.text(zh: "可选", en: "Optional", language: lang),
             tint: perms.screenRecordingGranted ? .systemGreen : .secondaryLabelColor
         )
-        screenRecordingButton.title = L10n.text(zh: "打开设置", en: "Open", language: lang)
+        screenRecordingButton.labelText = L10n.text(zh: "打开设置", en: "Open", language: lang)
     }
 
     private func updateLayoutCountLabel() {
@@ -1060,10 +1035,12 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         let hiddenCount = allDiscoveredItems.filter { $0.section == .hidden }.count
         let alwaysCount = allDiscoveredItems.filter { $0.section == .alwaysHidden }.count
 
-        layoutFilterSegment.setLabel(L10n.text(zh: "全部 (\(allDiscoveredItems.count))", en: "All (\(allDiscoveredItems.count))", language: lang), forSegment: 0)
-        layoutFilterSegment.setLabel(L10n.text(zh: "常驻 (\(visibleCount))", en: "Visible (\(visibleCount))", language: lang), forSegment: 1)
-        layoutFilterSegment.setLabel(L10n.text(zh: "隐藏 (\(hiddenCount))", en: "Hidden (\(hiddenCount))", language: lang), forSegment: 2)
-        layoutFilterSegment.setLabel(L10n.text(zh: "永久 (\(alwaysCount))", en: "Always (\(alwaysCount))", language: lang), forSegment: 3)
+        layoutFilterTabs.setLabels([
+            L10n.text(zh: "全部 \(allDiscoveredItems.count)", en: "All \(allDiscoveredItems.count)", language: lang),
+            L10n.text(zh: "常驻 \(visibleCount)", en: "Visible \(visibleCount)", language: lang),
+            L10n.text(zh: "隐藏 \(hiddenCount)", en: "Hidden \(hiddenCount)", language: lang),
+            L10n.text(zh: "永久 \(alwaysCount)", en: "Always \(alwaysCount)", language: lang)
+        ])
 
         layoutCountLabel.stringValue = L10n.text(
             zh: "共 \(allDiscoveredItems.count) 项 · 隐藏 \(hiddenCount) · 永久 \(alwaysCount)",
@@ -1078,13 +1055,8 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         applyLayoutFilter()
     }
 
-    @objc private func layoutFilterChanged() {
-        applyLayoutFilter()
-    }
-
-    @objc private func displayModeSegmentChanged() {
+    private func displayModeIndexChanged(_ idx: Int) {
         var settings = settingsStore.load()
-        let idx = displayModeSegment.selectedSegment
         if idx >= 0, idx < BarDisplayMode.allCases.count {
             settings.displayMode = BarDisplayMode.allCases[idx]
             settingsStore.save(settings)
@@ -1116,8 +1088,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         onSettingsChanged?(settings)
     }
 
-    @objc private func spacingSegmentChanged() {
-        let idx = spacingSegment.selectedSegment
+    private func spacingIndexChanged(_ idx: Int) {
         guard idx >= 0, idx < MenuBarSpacingPreset.allCases.count else { return }
         let preset = MenuBarSpacingPreset.allCases[idx]
         var settings = settingsStore.load()
@@ -1172,20 +1143,6 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
     @objc private func refreshLayoutClicked() {
         refreshDiscoveredItems()
-    }
-
-    @objc private func sectionSegmentChanged(_ sender: NSSegmentedControl) {
-        let row = sender.tag
-        guard row >= 0, row < filteredItems.count else { return }
-        let item = filteredItems[row]
-        let target: BarSection
-        switch sender.selectedSegment {
-        case 1: target = .hidden
-        case 2: target = .alwaysHidden
-        default: target = .visible
-        }
-        guard target != item.section else { return }
-        applySectionChange(item: item, to: target)
     }
 
     private func applySectionChange(item: BarItemDescriptor, to target: BarSection) {
@@ -1655,5 +1612,307 @@ private final class StatusPillView: NSView {
         label.stringValue = text
         label.textColor = tint
         layer?.backgroundColor = tint.withAlphaComponent(0.13).cgColor
+    }
+}
+
+/// Modern capsule segmented tab bar matching the craft aesthetic across General & Menu Bar Layout.
+private final class ModernSegmentedTabs: NSView {
+    var onSelect: ((Int) -> Void)?
+    var selectedIndex: Int = 0 {
+        didSet { updateStyles() }
+    }
+
+    private let stack = NSStackView()
+    private var tabButtons: [TabItemButton] = []
+
+    init(count: Int, height: CGFloat = 30) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.065).cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+
+        stack.orientation = .horizontal
+        stack.spacing = 3
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for idx in 0..<count {
+            let btn = TabItemButton(index: idx, height: height - 6)
+            btn.onTap = { [weak self] tapped in
+                guard let self, tapped != self.selectedIndex else { return }
+                self.selectedIndex = tapped
+                self.onSelect?(tapped)
+            }
+            tabButtons.append(btn)
+            stack.addArrangedSubview(btn)
+        }
+
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: height),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 3),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -3),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3)
+        ])
+        updateStyles()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setLabels(_ labels: [String]) {
+        for (idx, text) in labels.enumerated() where idx < tabButtons.count {
+            tabButtons[idx].text = text
+        }
+        updateStyles()
+    }
+
+    private func updateStyles() {
+        for (idx, btn) in tabButtons.enumerated() {
+            btn.isActiveTab = (idx == selectedIndex)
+        }
+    }
+}
+
+private final class TabItemButton: NSView {
+    let index: Int
+    var onTap: ((Int) -> Void)?
+    var text: String = "" {
+        didSet { label.stringValue = text }
+    }
+    var isActiveTab: Bool = false {
+        didSet { updateStyle() }
+    }
+    private var isHovered: Bool = false {
+        didSet { updateStyle() }
+    }
+
+    private let label = NSTextField(labelWithString: "")
+
+    init(index: Int, height: CGFloat) {
+        self.index = index
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 6.5
+        translatesAutoresizingMaskIntoConstraints = false
+
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: height),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+        updateStyle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onTap?(index)
+        }
+    }
+
+    private func updateStyle() {
+        if isActiveTab {
+            layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            layer?.borderWidth = 0.5
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.3).cgColor
+            shadow = {
+                let s = NSShadow()
+                s.shadowOffset = NSSize(width: 0, height: -1)
+                s.shadowBlurRadius = 2.5
+                s.shadowColor = NSColor.black.withAlphaComponent(0.10)
+                return s
+            }()
+            label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            label.textColor = .labelColor
+        } else {
+            layer?.backgroundColor = isHovered
+                ? NSColor.labelColor.withAlphaComponent(0.05).cgColor
+                : NSColor.clear.cgColor
+            layer?.borderWidth = 0
+            shadow = nil
+            label.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+            label.textColor = isHovered ? .labelColor : .secondaryLabelColor
+        }
+    }
+}
+
+/// Unified modern macOS action pill button with centered icon + label, crisp border, and hover/press feedback.
+private final class ActionPillButton: NSView {
+    enum Style {
+        case secondary
+        case subtle
+        case accent
+        case warning
+    }
+
+    var onClick: (() -> Void)?
+    var labelText: String = "" {
+        didSet { label.stringValue = labelText }
+    }
+
+    private let style: Style
+    private let iconView = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    private var isHovered = false { didSet { updateStyle() } }
+    private var isPressed = false { didSet { updateStyle() } }
+
+    init(symbolName: String?, style: Style, height: CGFloat = 28) {
+        self.style = style
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 8
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 5
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        if let symbolName {
+            let config = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+            iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+            iconView.translatesAutoresizingMaskIntoConstraints = false
+            stack.addArrangedSubview(iconView)
+        }
+
+        label.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(label)
+
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: height),
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12)
+        ])
+
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+        updateStyle()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovered = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovered = false
+        isPressed = false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        isPressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if inside {
+            onClick?()
+        }
+    }
+
+    private func updateStyle() {
+        switch style {
+        case .secondary:
+            let bgAlpha: CGFloat = isPressed ? 0.14 : (isHovered ? 0.08 : 1.0)
+            layer?.backgroundColor = (isHovered || isPressed)
+                ? NSColor.labelColor.withAlphaComponent(bgAlpha).cgColor
+                : NSColor.controlBackgroundColor.cgColor
+            layer?.borderWidth = 0.5
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.42).cgColor
+            shadow = {
+                let s = NSShadow()
+                s.shadowOffset = NSSize(width: 0, height: -1)
+                s.shadowBlurRadius = 2
+                s.shadowColor = NSColor.black.withAlphaComponent(0.06)
+                return s
+            }()
+            iconView.contentTintColor = .secondaryLabelColor
+            label.textColor = .labelColor
+
+        case .subtle:
+            let alpha: CGFloat = isPressed ? 0.14 : (isHovered ? 0.10 : 0.06)
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+            layer?.borderWidth = 0.5
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.28).cgColor
+            shadow = nil
+            iconView.contentTintColor = .secondaryLabelColor
+            label.textColor = .labelColor
+
+        case .accent:
+            let tint = NSColor.controlAccentColor
+            let alpha: CGFloat = isPressed ? 0.82 : (isHovered ? 0.92 : 1.0)
+            layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
+            layer?.borderWidth = 0
+            shadow = {
+                let s = NSShadow()
+                s.shadowOffset = NSSize(width: 0, height: -1)
+                s.shadowBlurRadius = 3
+                s.shadowColor = tint.withAlphaComponent(0.28)
+                return s
+            }()
+            iconView.contentTintColor = .white
+            label.textColor = .white
+
+        case .warning:
+            let tint = NSColor.systemOrange
+            let alpha: CGFloat = isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)
+            layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
+            layer?.borderWidth = 0
+            shadow = nil
+            iconView.contentTintColor = .white
+            label.textColor = .white
+        }
     }
 }
