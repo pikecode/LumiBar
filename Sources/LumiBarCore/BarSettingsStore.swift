@@ -6,6 +6,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
     public var displayMode: BarDisplayMode
     public var autoCollapseDelay: AutoCollapseDelay
     public var expandOnHover: Bool
+    public var alwaysHiddenEnabled: Bool
     public var showAlwaysHiddenWithOptionKey: Bool
     public var launchAtLogin: Bool
     public var toggleShortcut: ShortcutModel
@@ -19,6 +20,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         displayMode: BarDisplayMode = .auto,
         autoCollapseDelay: AutoCollapseDelay = .seconds5,
         expandOnHover: Bool = false,
+        alwaysHiddenEnabled: Bool = false,
         showAlwaysHiddenWithOptionKey: Bool = true,
         launchAtLogin: Bool = false,
         toggleShortcut: ShortcutModel = .defaultToggle,
@@ -31,6 +33,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         self.displayMode = displayMode
         self.autoCollapseDelay = autoCollapseDelay
         self.expandOnHover = expandOnHover
+        self.alwaysHiddenEnabled = alwaysHiddenEnabled
         self.showAlwaysHiddenWithOptionKey = showAlwaysHiddenWithOptionKey
         self.launchAtLogin = launchAtLogin
         self.toggleShortcut = toggleShortcut
@@ -46,6 +49,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         displayMode = try container.decodeIfPresent(BarDisplayMode.self, forKey: .displayMode) ?? .auto
         autoCollapseDelay = try container.decodeIfPresent(AutoCollapseDelay.self, forKey: .autoCollapseDelay) ?? .seconds5
         expandOnHover = try container.decodeIfPresent(Bool.self, forKey: .expandOnHover) ?? false
+        alwaysHiddenEnabled = try container.decodeIfPresent(Bool.self, forKey: .alwaysHiddenEnabled) ?? false
         showAlwaysHiddenWithOptionKey = try container.decodeIfPresent(Bool.self, forKey: .showAlwaysHiddenWithOptionKey) ?? true
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
         toggleShortcut = try container.decodeIfPresent(ShortcutModel.self, forKey: .toggleShortcut) ?? .defaultToggle

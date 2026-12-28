@@ -11,7 +11,7 @@ final class MenuBarLayoutMover {
         windowID: UInt32,
         to targetSection: BarSection,
         hiddenDividerFrame: NSRect,
-        alwaysHiddenDividerFrame: NSRect,
+        alwaysHiddenDividerFrame: NSRect?,
         completion: @escaping (Bool) -> Void
     ) {
         guard AXIsProcessTrusted() else {
@@ -36,16 +36,21 @@ final class MenuBarLayoutMover {
         let targetX: Double
         switch targetSection {
         case .alwaysHidden:
-            targetX = max(40.0, Double(alwaysHiddenDividerFrame.minX) - 14.0)
+            let anchorMinX = Double((alwaysHiddenDividerFrame ?? hiddenDividerFrame).minX)
+            targetX = max(40.0, anchorMinX - 18.0)
         case .hidden:
-            let gap = Double(hiddenDividerFrame.minX - alwaysHiddenDividerFrame.maxX)
-            if gap >= 8 {
-                targetX = Double(alwaysHiddenDividerFrame.maxX) + gap / 2.0
+            if let alwaysFrame = alwaysHiddenDividerFrame {
+                let gap = Double(hiddenDividerFrame.minX - alwaysFrame.maxX)
+                if gap >= 8 {
+                    targetX = Double(alwaysFrame.maxX) + gap / 2.0
+                } else {
+                    targetX = (Double(alwaysFrame.midX) + Double(hiddenDividerFrame.midX)) / 2.0
+                }
             } else {
-                targetX = Double(hiddenDividerFrame.minX) - 6.0
+                targetX = max(40.0, Double(hiddenDividerFrame.minX) - 18.0)
             }
         case .visible:
-            targetX = Double(hiddenDividerFrame.maxX) + 14.0
+            targetX = Double(hiddenDividerFrame.maxX) + 18.0
         }
 
         if abs(targetX - startX) <= 4 {

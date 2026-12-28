@@ -250,8 +250,7 @@ private final class FloatingItemButton: NSButton {
         self.onMoveToVisible = onMoveToVisible
         super.init(frame: NSRect(x: 0, y: 0, width: FloatingBarLayout.itemSlotSize, height: FloatingBarLayout.itemSlotSize))
 
-        self.image = image
-        self.imageScaling = .scaleProportionallyDown
+        self.title = ""
         self.isBordered = false
         self.bezelStyle = .regularSquare
         self.toolTip = item.displayName
@@ -260,10 +259,19 @@ private final class FloatingItemButton: NSButton {
         self.target = self
         self.action = #selector(handleTap)
 
+        let iconView = NSImageView(image: image)
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: FloatingBarLayout.itemSlotSize),
-            heightAnchor.constraint(equalToConstant: FloatingBarLayout.itemSlotSize)
+            heightAnchor.constraint(equalToConstant: FloatingBarLayout.itemSlotSize),
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22)
         ])
 
         let area = NSTrackingArea(

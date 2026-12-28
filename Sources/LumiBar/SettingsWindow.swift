@@ -334,6 +334,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         spacingHintLabel.font = NSFont.systemFont(ofSize: 11)
         spacingHintLabel.textColor = .secondaryLabelColor
         spacingHintLabel.maximumNumberOfLines = 2
+        spacingHintLabel.preferredMaxLayoutWidth = 320
 
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
@@ -417,11 +418,15 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         let appCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
         appCol.width = 250
+        appCol.minWidth = 140
         let zoneCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("zone"))
-        zoneCol.width = 200
+        zoneCol.width = 190
+        zoneCol.minWidth = 180
+        zoneCol.maxWidth = 210
 
         layoutTableView.addTableColumn(appCol)
         layoutTableView.addTableColumn(zoneCol)
+        layoutTableView.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         layoutTableView.rowHeight = 36
         layoutTableView.usesAlternatingRowBackgroundColors = true
         layoutTableView.selectionHighlightStyle = .none
@@ -524,6 +529,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         accessibilityRowLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         accessibilityDescLabel.font = NSFont.systemFont(ofSize: 11)
         accessibilityDescLabel.textColor = .secondaryLabelColor
+        accessibilityDescLabel.preferredMaxLayoutWidth = 250
         accessibilityButton.bezelStyle = .rounded
         accessibilityButton.controlSize = .small
         accessibilityButton.target = self
@@ -532,6 +538,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         screenRecordingRowLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         screenRecordingDescLabel.font = NSFont.systemFont(ofSize: 11)
         screenRecordingDescLabel.textColor = .secondaryLabelColor
+        screenRecordingDescLabel.preferredMaxLayoutWidth = 250
         screenRecordingButton.bezelStyle = .rounded
         screenRecordingButton.controlSize = .small
         screenRecordingButton.target = self

@@ -22,6 +22,8 @@ final class MenuBarController: NSObject {
     var onPhaseChanged: ((BarPhase) -> Void)?
     var onOpenSearchRequested: (() -> Void)?
     var onOpenSettingsRequested: (() -> Void)?
+    var onOpenLayoutSettingsRequested: (() -> Void)?
+    var onToggleDisplayModeRequested: (() -> Void)?
     var onCheckUpdatesRequested: (() -> Void)?
     var floatingBarFrameProvider: (() -> NSRect?)?
 
@@ -131,9 +133,19 @@ final class MenuBarController: NSObject {
     }
 
     func syncDividerWidths() {
+        let settings = settingsProvider()
         let widths = engine.dividerWidths
         hiddenDividerItem.length = CGFloat(widths.hiddenDividerLength)
-        alwaysHiddenDividerItem.length = CGFloat(widths.alwaysHiddenDividerLength)
+
+        if settings.alwaysHiddenEnabled {
+            alwaysHiddenDividerItem.isVisible = true
+            alwaysHiddenDividerItem.length = CGFloat(widths.alwaysHiddenDividerLength)
+        } else {
+            // Keep alwaysHiddenDivider disabled by default so icons left of hiddenDivider
+            // are in `.hidden` (immediately revealed on left-click) instead of trapped in `.alwaysHidden`.
+            alwaysHiddenDividerItem.isVisible = false
+            alwaysHiddenDividerItem.length = CGFloat(BarLayoutEngine.expandedDividerLength)
+        }
     }
 
     func currentScreenHasNotch() -> Bool {
@@ -154,14 +166,16 @@ final class MenuBarController: NSObject {
 
     func dividerFramesOnScreen() -> (hiddenFrame: NSRect?, alwaysHiddenFrame: NSRect?) {
         let hiddenFrame = hiddenDividerItem.button?.window?.frame
-        let alwaysFrame = alwaysHiddenDividerItem.button?.window?.frame
+        let alwaysFrame = alwaysHiddenDividerItem.isVisible ? alwaysHiddenDividerItem.button?.window?.frame : nil
         return (hiddenFrame, alwaysFrame)
     }
 
-    /// Returns `minX` of both dividers in screen coordinates.
+    /// Returns `minX` of active dividers in screen coordinates.
     func dividerPositionsOnScreen() -> (hiddenX: Double?, alwaysHiddenX: Double?) {
         let hiddenX = hiddenDividerItem.button?.window.map { Double($0.frame.minX) }
-        let alwaysX = alwaysHiddenDividerItem.button?.window.map { Double($0.frame.minX) }
+        let alwaysX = alwaysHiddenDividerItem.isVisible
+            ? alwaysHiddenDividerItem.button?.window.map { Double($0.frame.minX) }
+            : nil
         return (hiddenX, alwaysX)
     }
 
@@ -171,7 +185,10 @@ final class MenuBarController: NSObject {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
         defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
+        defaults.removeObject(forKey: "NSStatusItem Preferred Position Item-1")
+        defaults.removeObject(forKey: "NSStatusItem Preferred Position Item-2")
         mainControlItem.autosaveName = "com.pikecode.LumiBar.main"
+        alwaysHiddenDividerItem.isVisible = settingsProvider().alwaysHiddenEnabled
 
         if let button = mainControlItem.button {
             button.target = self
@@ -347,7 +364,9 @@ final class MenuBarController: NSObject {
         case .expandedInline, .expandedFloatingBar, .expandedAlwaysHidden:
             symbolName = "chevron.right.circle.fill"
         }
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LumiBar")
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LumiBar")?
+            .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
     }
@@ -380,21 +399,25 @@ final class MenuBarController: NSObject {
 
         let isCollapsed = engine.state.phase == .collapsed
         let toggleTitle = isCollapsed
-            ? L10n.text(zh: "展开隐藏图标", en: "Show Hidden Items", language: lang)
-            : L10n.text(zh: "收起隐藏图标", en: "Hide Menu Bar Items", language: lang)
+            ? L10n.text(zh: "展开隐藏图标 (\(settings.toggleShortcut.displayString))", en: "Show Hidden Items (\(settings.toggleShortcut.displayString))", language: lang)
+            : L10n.text(zh: "收起隐藏图标 (\(settings.toggleShortcut.displayString))", en: "Hide Menu Bar Items (\(settings.toggleShortcut.displayString))", language: lang)
         let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(menuToggleExpand), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let alwaysHiddenTitle = L10n.text(zh: "切换永久隐藏区 (⌥点击)", en: "Toggle Always-Hidden (⌥-Click)", language: lang)
-        let alwaysItem = NSMenuItem(title: alwaysHiddenTitle, action: #selector(menuToggleAlwaysHidden), keyEquivalent: "")
-        alwaysItem.target = self
-        menu.addItem(alwaysItem)
+        let modeTitle = settings.displayMode == .floatingBar
+            ? L10n.text(zh: "切换为：普通模式（原位展开）", en: "Switch to Inline Expansion", language: lang)
+            : L10n.text(zh: "切换为：聚合模式（悬浮毛玻璃条）", en: "Switch to Floating Bar Mode", language: lang)
+        let modeItem = NSMenuItem(title: modeTitle, action: #selector(menuToggleDisplayMode), keyEquivalent: "")
+        modeItem.target = self
+        menu.addItem(modeItem)
 
-        let arrangeTitle = L10n.text(zh: "手动排列模式（展开 │ · 分隔符）", en: "Manual Arrange (Show │ · Dividers)", language: lang)
-        let arrangeItem = NSMenuItem(title: arrangeTitle, action: #selector(menuArrangeIcons), keyEquivalent: "")
-        arrangeItem.target = self
-        menu.addItem(arrangeItem)
+        if settings.alwaysHiddenEnabled {
+            let alwaysHiddenTitle = L10n.text(zh: "切换永久隐藏区 (⌥点击)", en: "Toggle Always-Hidden (⌥-Click)", language: lang)
+            let alwaysItem = NSMenuItem(title: alwaysHiddenTitle, action: #selector(menuToggleAlwaysHidden), keyEquivalent: "")
+            alwaysItem.target = self
+            menu.addItem(alwaysItem)
+        }
 
         let searchTitle = L10n.text(zh: "搜索菜单栏图标 (\(settings.searchShortcut.displayString))", en: "Search Menu Bar (\(settings.searchShortcut.displayString))", language: lang)
         let searchItem = NSMenuItem(title: searchTitle, action: #selector(menuOpenSearch), keyEquivalent: "")
@@ -403,7 +426,12 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        let settingsTitle = L10n.text(zh: "设置与菜单栏布局...", en: "Settings & Layout...", language: lang)
+        let layoutTitle = L10n.text(zh: "菜单栏布局...", en: "Menu Bar Layout...", language: lang)
+        let layoutItem = NSMenuItem(title: layoutTitle, action: #selector(menuOpenLayoutSettings), keyEquivalent: "")
+        layoutItem.target = self
+        menu.addItem(layoutItem)
+
+        let settingsTitle = L10n.text(zh: "通用设置...", en: "Settings...", language: lang)
         let settingsItem = NSMenuItem(title: settingsTitle, action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -426,9 +454,11 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func menuToggleExpand() { toggleExpand() }
+    @objc private func menuToggleDisplayMode() { onToggleDisplayModeRequested?() }
     @objc private func menuToggleAlwaysHidden() { toggleAlwaysHidden() }
     @objc private func menuArrangeIcons() { toggleArrangeMode() }
     @objc private func menuOpenSearch() { onOpenSearchRequested?() }
+    @objc private func menuOpenLayoutSettings() { onOpenLayoutSettingsRequested?() }
     @objc private func menuOpenSettings() { onOpenSettingsRequested?() }
     @objc private func menuCheckUpdates() { onCheckUpdatesRequested?() }
     @objc private func menuQuit() { NSApp.terminate(nil) }

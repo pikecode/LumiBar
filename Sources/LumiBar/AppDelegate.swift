@@ -84,7 +84,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         controller.onOpenSettingsRequested = { [weak self] in
-            self?.presentSettingsWindow()
+            self?.presentSettingsWindow(selectingPane: 0)
+        }
+
+        controller.onOpenLayoutSettingsRequested = { [weak self] in
+            self?.presentSettingsWindow(selectingPane: 1)
+        }
+
+        controller.onToggleDisplayModeRequested = { [weak self] in
+            guard let self else { return }
+            var settings = self.settingsStore.load()
+            settings.displayMode = (settings.displayMode == .floatingBar) ? .inline : .floatingBar
+            self.settingsStore.save(settings)
+            self.menuBarController?.refreshScreenConfiguration()
+            self.settingsWindow?.reloadFromState()
+            let msg = settings.displayMode == .floatingBar
+                ? L10n.text(zh: "已切换为：聚合模式（悬浮毛玻璃条）", en: "Switched to Floating Bar Mode", language: settings.language)
+                : L10n.text(zh: "已切换为：普通模式（原位展开）", en: "Switched to Inline Expansion", language: settings.language)
+            self.toast.show(message: msg)
         }
 
         controller.onCheckUpdatesRequested = { [weak self] in
@@ -270,11 +287,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             completion(false)
             return
         }
+        if targetSection == .alwaysHidden {
+            var settings = settingsStore.load()
+            if !settings.alwaysHiddenEnabled {
+                settings.alwaysHiddenEnabled = true
+                settingsStore.save(settings)
+            }
+        }
         controller.expandInlineForEditing()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
             let frames = controller.dividerFramesOnScreen()
-            guard let hiddenFrame = frames.hiddenFrame,
-                  let alwaysFrame = frames.alwaysHiddenFrame else {
+            guard let hiddenFrame = frames.hiddenFrame else {
                 controller.collapse()
                 completion(false)
                 return
@@ -283,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 windowID: item.windowID,
                 to: targetSection,
                 hiddenDividerFrame: hiddenFrame,
-                alwaysHiddenDividerFrame: alwaysFrame
+                alwaysHiddenDividerFrame: frames.alwaysHiddenFrame
             ) { success in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     controller.collapse()
