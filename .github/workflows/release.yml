@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify VERSION matches tag
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ "$TAG_VERSION" != "$FILE_VERSION" ]]; then
+            echo "Tag v$TAG_VERSION does not match VERSION ($FILE_VERSION)"
+            exit 1
+          fi
+
+      - name: Run Tests
+        run: |
+          swift run LumiBarSelfTest
+          swift test
+
+      - name: Build Universal DMG
+        run: bash scripts/bundle.sh
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/LumiBar-*-universal.dmg
+            dist/LumiBar-*-universal.dmg.sha256
+          generate_release_notes: true

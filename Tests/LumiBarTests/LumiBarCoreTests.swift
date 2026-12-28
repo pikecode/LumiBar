@@ -247,14 +247,19 @@ private func runLayoutEngineTests() {
     assertEqual(engine.state.phase, .expandedInline, "Revoking screen recording degrades floating bar to inline")
 }
 
-runL10nTests()
-runBarModelAndMatcherTests()
-runSpacingConfigTests()
-runSettingsStoreTests()
-runShortcutAndVersionTests()
-runLayoutEngineTests()
+@main
+struct LumiBarSelfTestMain {
+    static func main() {
+        runL10nTests()
+        runBarModelAndMatcherTests()
+        runSpacingConfigTests()
+        runSettingsStoreTests()
+        runShortcutAndVersionTests()
+        runLayoutEngineTests()
 
-print("LumiBarSelfTest: \(passedCount) passed, \(failedCount) failed")
-if failedCount > 0 {
-    exit(1)
+        print("LumiBarSelfTest: \(passedCount) passed, \(failedCount) failed")
+        if failedCount > 0 {
+            exit(1)
+        }
+    }
 }

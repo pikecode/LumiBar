@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run LumiBarSelfTest
+        run: swift run LumiBarSelfTest
+
+      - name: Run XCTest suite
+        run: swift test
+
+      - name: Build Universal Release
+        run: swift build -c release --arch arm64 --arch x86_64
