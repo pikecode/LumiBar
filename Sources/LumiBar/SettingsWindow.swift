@@ -15,7 +15,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     var onStatusMessage: ((String) -> Void)?
     var onRequestMenuBarItems: ((@escaping ([BarItemDescriptor], [String: NSImage]) -> Void) -> Void)?
     var onMoveMenuBarItem: ((BarItemDescriptor, BarSection, @escaping (Bool) -> Void) -> Void)?
+    var onReorderMenuBarItem: ((BarItemDescriptor, BarItemDescriptor, Bool, @escaping (Bool) -> Void) -> Void)?
     var onToggleArrangeMode: (() -> Void)?
+
+    private static let layoutRowPasteboardType = NSPasteboard.PasteboardType("com.pikecode.LumiBar.layoutRow")
 
     let tabView = NSTabView()
     private var activationObserver: NSObjectProtocol?
@@ -578,6 +581,8 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         layoutTableView.selectionHighlightStyle = .none
         layoutTableView.dataSource = self
         layoutTableView.delegate = self
+        layoutTableView.registerForDraggedTypes([Self.layoutRowPasteboardType])
+        layoutTableView.setDraggingSourceOperationMask(.move, forLocal: true)
 
         layoutScrollView.documentView = layoutTableView
         layoutScrollView.hasVerticalScroller = true
@@ -987,8 +992,8 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         // Pane 1: Menu Bar Layout
         layoutHeaderLabel.stringValue = tabLabels[1]
         layoutSubheaderLabel.stringValue = L10n.text(
-            zh: "一键管理每个图标的显示分区（常驻 / 隐藏 / 永久隐藏）",
-            en: "Assign each menu bar icon to Visible, Hidden, or Always-Hidden",
+            zh: "拖拽行调整左右顺序，或一键切换显示分区（常驻 / 隐藏 / 永久隐藏）",
+            en: "Drag rows to reorder left-to-right, or switch Visible / Hidden / Always",
             language: lang
         )
         layoutSearchField.placeholderString = L10n.text(zh: "筛选应用...", en: "Filter apps...", language: lang)
@@ -1192,10 +1197,83 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
+    private func applyReorder(sourceRow: Int, dropRow: Int) {
+        guard !isMovingItem else { return }
+        guard sourceRow >= 0, sourceRow < filteredItems.count else { return }
+        let movableCount = filteredItems.filter { !$0.isSystemLocked }.count
+        guard dropRow >= 0, dropRow <= movableCount else { return }
+        guard dropRow != sourceRow && dropRow != sourceRow + 1 else { return }
+
+        let sourceItem = filteredItems[sourceRow]
+        guard !sourceItem.isSystemLocked else { return }
+
+        // Moving up (leftward in menu bar): place before filteredItems[dropRow].
+        // Moving down (rightward in menu bar): place after filteredItems[dropRow - 1].
+        let placeBefore = dropRow < sourceRow
+        let anchorIndex = placeBefore ? dropRow : (dropRow - 1)
+        guard anchorIndex >= 0, anchorIndex < filteredItems.count else { return }
+        let anchorItem = filteredItems[anchorIndex]
+        guard !anchorItem.isSystemLocked, anchorItem.windowID != sourceItem.windowID else { return }
+
+        isMovingItem = true
+        onReorderMenuBarItem?(sourceItem, anchorItem, placeBefore) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isMovingItem = false
+                self.reloadFromState()
+                self.refreshDiscoveredItems()
+            }
+        }
+    }
+
     // MARK: - NSTableViewDataSource / Delegate
 
     func numberOfRows(in tableView: NSTableView) -> Int {
         filteredItems.count
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard !isMovingItem, row >= 0, row < filteredItems.count else { return nil }
+        // Disable drag-reorder while keyword filtering is active to prevent ambiguous insertion slots.
+        let searchText = layoutSearchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard searchText.isEmpty else { return nil }
+        guard !filteredItems[row].isSystemLocked else { return nil }
+
+        let item = NSPasteboardItem()
+        item.setString(String(row), forType: Self.layoutRowPasteboardType)
+        return item
+    }
+
+    func tableView(
+        _ tableView: NSTableView,
+        validateDrop info: NSDraggingInfo,
+        proposedRow row: Int,
+        proposedDropOperation dropOperation: NSTableView.DropOperation
+    ) -> NSDragOperation {
+        guard !isMovingItem, dropOperation == .above else { return [] }
+        guard let str = info.draggingPasteboard.string(forType: Self.layoutRowPasteboardType),
+              let sourceRow = Int(str) else {
+            return []
+        }
+        let movableCount = filteredItems.filter { !$0.isSystemLocked }.count
+        guard row >= 0, row <= movableCount else { return [] }
+        guard row != sourceRow && row != sourceRow + 1 else { return [] }
+        return .move
+    }
+
+    func tableView(
+        _ tableView: NSTableView,
+        acceptDrop info: NSDraggingInfo,
+        row: Int,
+        dropOperation: NSTableView.DropOperation
+    ) -> Bool {
+        guard dropOperation == .above,
+              let str = info.draggingPasteboard.string(forType: Self.layoutRowPasteboardType),
+              let sourceRow = Int(str) else {
+            return false
+        }
+        applyReorder(sourceRow: sourceRow, dropRow: row)
+        return true
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -1239,6 +1317,14 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         }
 
         let cell = NSTableCellView()
+
+        let handleView = NSImageView()
+        let handleSymbol = item.isSystemLocked ? "lock.fill" : "line.3.horizontal"
+        let handleConfig = NSImage.SymbolConfiguration(pointSize: item.isSystemLocked ? 9.5 : 11, weight: .medium)
+        handleView.image = NSImage(systemSymbolName: handleSymbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(handleConfig)
+        handleView.contentTintColor = .tertiaryLabelColor
+        handleView.translatesAutoresizingMaskIntoConstraints = false
 
         let iconWell = AppearanceSurfaceView()
         iconWell.wantsLayer = true
@@ -1286,10 +1372,16 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         textStack.spacing = 2
         textStack.translatesAutoresizingMaskIntoConstraints = false
 
+        cell.addSubview(handleView)
         cell.addSubview(iconWell)
         cell.addSubview(textStack)
         NSLayoutConstraint.activate([
-            iconWell.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 14),
+            handleView.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
+            handleView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            handleView.widthAnchor.constraint(equalToConstant: 14),
+            handleView.heightAnchor.constraint(equalToConstant: 14),
+
+            iconWell.leadingAnchor.constraint(equalTo: handleView.trailingAnchor, constant: 8),
             iconWell.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             iconWell.widthAnchor.constraint(equalToConstant: 32),
             iconWell.heightAnchor.constraint(equalToConstant: 32),
@@ -1382,7 +1474,7 @@ private final class HoverTableRowView: NSTableRowView {
         }
         // Subtle inset bottom separator aligned with text start
         NSColor.separatorColor.withAlphaComponent(0.18).setFill()
-        NSRect(x: 56, y: bounds.height - 0.5, width: max(0, bounds.width - 70), height: 0.5).fill()
+        NSRect(x: 72, y: bounds.height - 0.5, width: max(0, bounds.width - 86), height: 0.5).fill()
     }
 }
 

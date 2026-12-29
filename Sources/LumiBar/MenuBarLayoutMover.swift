@@ -3,9 +3,29 @@ import ApplicationServices
 import CoreGraphics
 import LumiBarCore
 
-/// Programmatically moves a menu bar status item across dividers using a real Command-drag CGEvent sequence.
+/// Programmatically moves or reorders a menu bar status item using a real Command-drag CGEvent sequence.
 final class MenuBarLayoutMover {
     private static let commandKeyCode: CGKeyCode = 0x37 // Left Command
+
+    /// Pure geometry helper computing the target X coordinate for reordering an item before or after `anchorBounds`.
+    /// Targeting slightly inside the anchor's near edge crosses `anchorBounds.midX` (triggering macOS swap)
+    /// without crossing adjacent neighbors or section dividers.
+    static func reorderTargetX(
+        anchorBounds: CGRect,
+        placeBefore: Bool,
+        screenFrame: NSRect?
+    ) -> Double {
+        let inset = min(6.0, max(2.0, Double(anchorBounds.width) * 0.25))
+        let rawTarget = placeBefore
+            ? Double(anchorBounds.minX) + inset
+            : Double(anchorBounds.maxX) - inset
+        if let screenFrame {
+            let minX = Double(screenFrame.minX) + 8.0
+            let maxX = Double(screenFrame.maxX) - 8.0
+            return min(max(rawTarget, minX), maxX)
+        }
+        return rawTarget
+    }
 
     func moveItem(
         windowID: UInt32,
@@ -60,6 +80,70 @@ final class MenuBarLayoutMover {
             targetX = min(maxTargetX, Double(hiddenDividerFrame.maxX) + 18.0)
         }
 
+        performCommandDrag(
+            windowID: windowID,
+            startX: startX,
+            startY: startY,
+            targetX: targetX,
+            completion: completion
+        )
+    }
+
+    /// Reorders `windowID` directly before (`placeBefore == true`) or after (`placeBefore == false`) `anchorWindowID`.
+    func reorderItem(
+        windowID: UInt32,
+        relativeTo anchorWindowID: UInt32,
+        placeBefore: Bool,
+        screenFrame: NSRect? = nil,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard AXIsProcessTrusted(), windowID != anchorWindowID else {
+            completion(false)
+            return
+        }
+
+        guard let sourceBounds = MenuBarItemScanner.liveBounds(for: windowID),
+              let anchorBounds = MenuBarItemScanner.liveBounds(for: anchorWindowID) else {
+            completion(false)
+            return
+        }
+
+        let minBoundX = Double(screenFrame?.minX ?? 0)
+        let maxBoundX = Double(screenFrame?.maxX ?? 100_000)
+
+        // Both source and anchor must be visible on screen after expanding dividers.
+        guard Double(sourceBounds.origin.x) >= minBoundX - 2.0,
+              Double(sourceBounds.origin.x) <= maxBoundX + 2.0,
+              Double(anchorBounds.origin.x) >= minBoundX - 2.0,
+              Double(anchorBounds.origin.x) <= maxBoundX + 2.0 else {
+            completion(false)
+            return
+        }
+
+        let startX = Double(sourceBounds.midX)
+        let startY = Double(sourceBounds.midY)
+        let targetX = Self.reorderTargetX(
+            anchorBounds: anchorBounds,
+            placeBefore: placeBefore,
+            screenFrame: screenFrame
+        )
+
+        performCommandDrag(
+            windowID: windowID,
+            startX: startX,
+            startY: startY,
+            targetX: targetX,
+            completion: completion
+        )
+    }
+
+    private func performCommandDrag(
+        windowID: UInt32,
+        startX: Double,
+        startY: Double,
+        targetX: Double,
+        completion: @escaping (Bool) -> Void
+    ) {
         if abs(targetX - startX) <= 4 {
             completion(true)
             return
@@ -68,6 +152,7 @@ final class MenuBarLayoutMover {
         let startPoint = CGPoint(x: startX, y: startY)
         let endPoint = CGPoint(x: targetX, y: startY)
         let savedCursor = CGEvent(source: nil)?.location
+        let steps = max(14, min(28, Int(abs(targetX - startX) / 20.0)))
 
         DispatchQueue.global(qos: .userInteractive).async {
             let source = CGEventSource(stateID: .hidSystemState)
@@ -92,7 +177,6 @@ final class MenuBarLayoutMover {
             usleep(35_000)
 
             // 4. Smooth incremental drag steps so macOS menu bar reorder recognizer engages
-            let steps = 14
             for step in 1...steps {
                 let t = Double(step) / Double(steps)
                 let x = startX + (targetX - startX) * t

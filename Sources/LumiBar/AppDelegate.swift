@@ -249,6 +249,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.onMoveMenuBarItem = { [weak self] item, targetSection, completion in
                 self?.moveMenuBarItem(item, to: targetSection, completion: completion)
             }
+            window.onReorderMenuBarItem = { [weak self] sourceItem, anchorItem, placeBefore, completion in
+                self?.reorderMenuBarItem(
+                    sourceItem,
+                    relativeTo: anchorItem,
+                    placeBefore: placeBefore,
+                    completion: completion
+                )
+            }
             self.settingsWindow = window
         }
         settingsWindow?.present(selectingPane: selectingPane)
@@ -301,6 +309,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        completion(success)
+                    }
+                }
+            }
+        }
+    }
+
+    private func reorderMenuBarItem(
+        _ sourceItem: BarItemDescriptor,
+        relativeTo anchorItem: BarItemDescriptor,
+        placeBefore: Bool,
+        completion: @escaping (Bool) -> Void
+    ) {
+        guard let controller = menuBarController else {
+            completion(false)
+            return
+        }
+        let lang = settingsStore.load().language
+        if !permissionManager.isAccessibilityGranted() {
+            toast.show(
+                message: L10n.text(
+                    zh: "尚未授权「辅助功能」，无法拖拽排序（请点击上方授权按钮）",
+                    en: "Grant Accessibility first to reorder icons by dragging",
+                    language: lang
+                ),
+                duration: 2.8
+            )
+            completion(false)
+            return
+        }
+        controller.expandInlineForEditing()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            self.layoutMover.reorderItem(
+                windowID: sourceItem.windowID,
+                relativeTo: anchorItem.windowID,
+                placeBefore: placeBefore,
+                screenFrame: controller.activeScreen()?.frame
+            ) { success in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    controller.collapse()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        if !success {
+                            let name = sourceItem.displayName(language: lang)
+                            self.toast.show(
+                                message: L10n.text(
+                                    zh: "未能移动「\(name)」（菜单栏空间不足时可先调为紧凑间距或按住 ⌘ 手动拖动）",
+                                    en: "Could not reorder \"\(name)\" (try Compact spacing or ⌘-drag in the menu bar)",
+                                    language: lang
+                                ),
+                                duration: 3.0
+                            )
+                        }
                         completion(success)
                     }
                 }

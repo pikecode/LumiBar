@@ -146,4 +146,24 @@ final class FloatingBarTests: XCTestCase {
             hiddenDividerX: 1400
         ))
     }
+
+    func testReorderTargetXPlacesInsideAnchorNearEdge() {
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        let anchor = CGRect(x: 1100, y: 0, width: 32, height: 24) // midX = 1116
+
+        let beforeX = MenuBarLayoutMover.reorderTargetX(anchorBounds: anchor, placeBefore: true, screenFrame: screen)
+        XCTAssertGreaterThan(beforeX, Double(anchor.minX))
+        XCTAssertLessThan(beforeX, Double(anchor.midX))
+
+        let afterX = MenuBarLayoutMover.reorderTargetX(anchorBounds: anchor, placeBefore: false, screenFrame: screen)
+        XCTAssertGreaterThan(afterX, Double(anchor.midX))
+        XCTAssertLessThan(afterX, Double(anchor.maxX))
+
+        // Secondary display on the left with negative X coordinates
+        let leftScreen = NSRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let leftAnchor = CGRect(x: -300, y: 0, width: 28, height: 24) // midX = -286
+        let leftBeforeX = MenuBarLayoutMover.reorderTargetX(anchorBounds: leftAnchor, placeBefore: true, screenFrame: leftScreen)
+        XCTAssertGreaterThan(leftBeforeX, Double(leftAnchor.minX))
+        XCTAssertLessThan(leftBeforeX, Double(leftAnchor.midX))
+    }
 }
