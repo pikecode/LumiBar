@@ -378,6 +378,14 @@ final class MenuBarController: NSObject {
         if autoCollapseTimer == nil {
             autoCollapseTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                 guard let self else { return }
+                let loc = NSEvent.mouseLocation
+                let hoveringFloatingBar = self.floatingBarFrameProvider?()
+                    .map { NSMouseInRect(loc, $0, false) } ?? false
+                let hoveringActiveArea = self.isCursorInMenuBar() || hoveringFloatingBar
+                if hoveringActiveArea != self.engine.state.isHovering {
+                    self.engine.setHovering(hoveringActiveArea)
+                }
+
                 let previousPhase = self.engine.state.phase
                 self.engine.tick(elapsed: 0.5, settings: self.settingsProvider())
                 if self.engine.state.phase != previousPhase {
