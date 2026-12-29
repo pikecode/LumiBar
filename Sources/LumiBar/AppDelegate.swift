@@ -304,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 to: targetSection,
                 hiddenDividerFrame: hiddenFrame,
                 alwaysHiddenDividerFrame: frames.alwaysHiddenFrame,
+                mainControlFrame: controller.mainControlButtonFrameOnScreen(),
                 screenFrame: controller.activeScreen()?.frame
             ) { success in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {

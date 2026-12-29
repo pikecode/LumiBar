@@ -166,4 +166,46 @@ final class FloatingBarTests: XCTestCase {
         XCTAssertGreaterThan(leftBeforeX, Double(leftAnchor.minX))
         XCTAssertLessThan(leftBeforeX, Double(leftAnchor.midX))
     }
+
+    func testVisibleSectionTargetLandsRightOfMainControlButton() {
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 982)
+        // Even if `hiddenDivider` is separated from `mainControl`, moving to `.visible` must land right of `mainControl`.
+        let hiddenDivider = NSRect(x: 1120, y: 958, width: 22, height: 24)
+        let mainControl = NSRect(x: 1190, y: 958, width: 28, height: 24)
+
+        let visibleX = MenuBarLayoutMover.sectionTargetX(
+            for: .visible,
+            hiddenDividerFrame: hiddenDivider,
+            alwaysHiddenDividerFrame: nil,
+            mainControlFrame: mainControl,
+            screenFrame: screen
+        )
+        XCTAssertGreaterThan(visibleX, Double(mainControl.maxX))
+
+        let hiddenX = MenuBarLayoutMover.sectionTargetX(
+            for: .hidden,
+            hiddenDividerFrame: hiddenDivider,
+            alwaysHiddenDividerFrame: nil,
+            mainControlFrame: mainControl,
+            screenFrame: screen
+        )
+        XCTAssertLessThan(hiddenX, Double(hiddenDivider.minX))
+    }
+
+    func testAlignedDividerPositionsPreventsAppsWedgedBetweenDividerAndMain() {
+        // Reproduces real-world case: main=302, hidden=353 (WeChat wedged in 51pt gap)
+        let fixedGap = MenuBarController.alignedDividerPositions(mainPos: 302, hiddenPos: 353)
+        XCTAssertEqual(fixedGap?.hidden, 353)
+        XCTAssertEqual(fixedGap?.main, 352)
+
+        // Already adjacent (28pt apart): preserve both
+        let adjacent = MenuBarController.alignedDividerPositions(mainPos: 300, hiddenPos: 328)
+        XCTAssertEqual(adjacent?.main, 300)
+        XCTAssertEqual(adjacent?.hidden, 328)
+
+        // Divider drifted right of main: place divider immediately left of main
+        let inverted = MenuBarController.alignedDividerPositions(mainPos: 300, hiddenPos: 280)
+        XCTAssertEqual(inverted?.main, 300)
+        XCTAssertEqual(inverted?.hidden, 301)
+    }
 }

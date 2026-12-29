@@ -27,11 +27,56 @@ final class MenuBarLayoutMover {
         return rawTarget
     }
 
+    /// Pure geometry helper computing target X when moving an item into a target section.
+    /// Guarantees `.visible` drops to the right of BOTH `hiddenDividerFrame` and `mainControlFrame`
+    /// so icons never get wedged between `|` and `[<]`.
+    static func sectionTargetX(
+        for targetSection: BarSection,
+        hiddenDividerFrame: NSRect,
+        alwaysHiddenDividerFrame: NSRect?,
+        mainControlFrame: NSRect?,
+        screenFrame: NSRect?
+    ) -> Double {
+        let minBoundX = Double(screenFrame?.minX ?? 0)
+        let maxBoundX = Double(screenFrame?.maxX ?? 100_000)
+        let minTargetX = minBoundX + 40.0
+        let maxTargetX = maxBoundX - 20.0
+
+        let leftControlMinX = min(
+            Double(hiddenDividerFrame.minX),
+            Double(mainControlFrame?.minX ?? hiddenDividerFrame.minX)
+        )
+        let rightControlMaxX = max(
+            Double(hiddenDividerFrame.maxX),
+            Double(mainControlFrame?.maxX ?? hiddenDividerFrame.maxX)
+        )
+
+        switch targetSection {
+        case .alwaysHidden:
+            let anchorMinX = min(leftControlMinX, Double((alwaysHiddenDividerFrame ?? hiddenDividerFrame).minX))
+            return max(minTargetX, anchorMinX - 18.0)
+        case .hidden:
+            if let alwaysFrame = alwaysHiddenDividerFrame {
+                let gap = leftControlMinX - Double(alwaysFrame.maxX)
+                if gap >= 8 {
+                    return Double(alwaysFrame.maxX) + gap / 2.0
+                } else {
+                    return (Double(alwaysFrame.midX) + leftControlMinX) / 2.0
+                }
+            } else {
+                return max(minTargetX, leftControlMinX - 18.0)
+            }
+        case .visible:
+            return min(maxTargetX, rightControlMaxX + 18.0)
+        }
+    }
+
     func moveItem(
         windowID: UInt32,
         to targetSection: BarSection,
         hiddenDividerFrame: NSRect,
         alwaysHiddenDividerFrame: NSRect?,
+        mainControlFrame: NSRect? = nil,
         screenFrame: NSRect? = nil,
         completion: @escaping (Bool) -> Void
     ) {
@@ -57,28 +102,13 @@ final class MenuBarLayoutMover {
 
         let startX = Double(liveBounds.midX)
         let startY = Double(liveBounds.midY)
-
-        let minTargetX = minBoundX + 40.0
-        let maxTargetX = maxBoundX - 20.0
-        let targetX: Double
-        switch targetSection {
-        case .alwaysHidden:
-            let anchorMinX = Double((alwaysHiddenDividerFrame ?? hiddenDividerFrame).minX)
-            targetX = max(minTargetX, anchorMinX - 18.0)
-        case .hidden:
-            if let alwaysFrame = alwaysHiddenDividerFrame {
-                let gap = Double(hiddenDividerFrame.minX - alwaysFrame.maxX)
-                if gap >= 8 {
-                    targetX = Double(alwaysFrame.maxX) + gap / 2.0
-                } else {
-                    targetX = (Double(alwaysFrame.midX) + Double(hiddenDividerFrame.midX)) / 2.0
-                }
-            } else {
-                targetX = max(minTargetX, Double(hiddenDividerFrame.minX) - 18.0)
-            }
-        case .visible:
-            targetX = min(maxTargetX, Double(hiddenDividerFrame.maxX) + 18.0)
-        }
+        let targetX = Self.sectionTargetX(
+            for: targetSection,
+            hiddenDividerFrame: hiddenDividerFrame,
+            alwaysHiddenDividerFrame: alwaysHiddenDividerFrame,
+            mainControlFrame: mainControlFrame,
+            screenFrame: screenFrame
+        )
 
         performCommandDrag(
             windowID: windowID,

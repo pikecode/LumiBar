@@ -28,6 +28,33 @@ final class MenuBarController: NSObject {
         fatalError("Use init(engine:permissionManager:settingsProvider:)")
     }
 
+    private static let mainAutosaveName = "com.pikecode.LumiBar.main"
+    private static let hiddenAutosaveName = "com.pikecode.LumiBar.hiddenDivider"
+    private static let alwaysHiddenAutosaveName = "com.pikecode.LumiBar.alwaysHiddenDivider"
+
+    /// Pure helper aligning saved `NSStatusItem Preferred Position` values (distance from right screen edge)
+    /// so `hiddenDivider` (`|`) always stays immediately to the left of `mainControl` (`<`) with no apps wedged between them.
+    static func alignedDividerPositions(mainPos: Double?, hiddenPos: Double?) -> (main: Double, hidden: Double)? {
+        switch (mainPos, hiddenPos) {
+        case let (m?, h?):
+            if h > m + 42.0 {
+                // One or more apps got wedged between `|` and `[<]`: pull `[<]` left to hug `|`
+                // so visible apps stay visible on the right of `[<]`.
+                return (main: max(0.0, h - 1.0), hidden: h)
+            } else if h <= m {
+                // `|` drifted right of `[<]`: place `|` immediately left of `[<]`.
+                return (main: m, hidden: m + 1.0)
+            }
+            return (main: m, hidden: h)
+        case let (m?, nil):
+            return (main: m, hidden: m + 1.0)
+        case let (nil, h?):
+            return (main: max(0.0, h - 1.0), hidden: h)
+        case (nil, nil):
+            return nil
+        }
+    }
+
     init(
         engine: BarLayoutEngine,
         permissionManager: PermissionManager,
@@ -36,6 +63,8 @@ final class MenuBarController: NSObject {
         self.engine = engine
         self.permissionManager = permissionManager
         self.settingsProvider = settingsProvider
+
+        Self.prepareAlignedPreferredPositions()
 
         let statusBar = NSStatusBar.system
         self.mainControlItem = statusBar.statusItem(withLength: NSStatusItem.variableLength)
@@ -178,13 +207,29 @@ final class MenuBarController: NSObject {
 
     // MARK: - Private Setup
 
-    private func configureStatusItems() {
+    private static func prepareAlignedPreferredPositions() {
         let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
-        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
-        defaults.removeObject(forKey: "NSStatusItem Preferred Position Item-1")
-        defaults.removeObject(forKey: "NSStatusItem Preferred Position Item-2")
-        mainControlItem.autosaveName = "com.pikecode.LumiBar.main"
+        let mainKey = "NSStatusItem Preferred Position \(mainAutosaveName)"
+        let hiddenKey = "NSStatusItem Preferred Position \(hiddenAutosaveName)"
+        let legacyHiddenKey = "NSStatusItem Preferred Position Item-1"
+        let legacyAlwaysKey = "NSStatusItem Preferred Position Item-2"
+
+        let mainPos = (defaults.object(forKey: mainKey) as? NSNumber)?.doubleValue
+        let hiddenPos = (defaults.object(forKey: hiddenKey) as? NSNumber)?.doubleValue
+            ?? (defaults.object(forKey: legacyHiddenKey) as? NSNumber)?.doubleValue
+
+        if let aligned = alignedDividerPositions(mainPos: mainPos, hiddenPos: hiddenPos) {
+            defaults.set(aligned.main, forKey: mainKey)
+            defaults.set(aligned.hidden, forKey: hiddenKey)
+        }
+        defaults.removeObject(forKey: legacyHiddenKey)
+        defaults.removeObject(forKey: legacyAlwaysKey)
+    }
+
+    private func configureStatusItems() {
+        mainControlItem.autosaveName = Self.mainAutosaveName
+        hiddenDividerItem.autosaveName = Self.hiddenAutosaveName
+        alwaysHiddenDividerItem.autosaveName = Self.alwaysHiddenAutosaveName
         alwaysHiddenDividerItem.isVisible = settingsProvider().alwaysHiddenEnabled
 
         if let button = mainControlItem.button {
@@ -200,15 +245,13 @@ final class MenuBarController: NSObject {
 
     private func ensureMainControlIsRightmost() {
         let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.hiddenDivider")
-        defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.alwaysHiddenDivider")
-
         guard let mainX = mainControlItem.button?.window?.frame.minX,
               let hiddenX = hiddenDividerItem.button?.window?.frame.minX else {
             return
         }
         if mainX < hiddenX || mainX < 0 {
-            defaults.removeObject(forKey: "NSStatusItem Preferred Position com.pikecode.LumiBar.main")
+            defaults.removeObject(forKey: "NSStatusItem Preferred Position \(Self.mainAutosaveName)")
+            defaults.removeObject(forKey: "NSStatusItem Preferred Position \(Self.hiddenAutosaveName)")
         }
     }
 
