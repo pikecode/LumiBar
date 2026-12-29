@@ -73,12 +73,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         floatingBarPanel.onItemClicked = { [weak self] item in
             guard let self, let controller = self.menuBarController else { return }
             controller.collapse()
+            let screenMinX = Double(controller.activeScreen()?.frame.minX ?? 0)
             self.clickForwarder.triggerItem(
                 item,
+                screenMinX: screenMinX,
                 temporarilyReveal: { section in
                     controller.temporarilyReveal(section: section)
                 },
-                restoreDividers: {
+                restoreDividers: { [weak self] in
+                    guard self?.engine.state.phase == .collapsed else { return }
                     controller.syncDividerWidths()
                 }
             )
@@ -141,12 +144,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         searchPalette.onSelectItem = { [weak self] item in
             guard let self, let controller = self.menuBarController else { return }
             self.engine.closeSearch()
+            let screenMinX = Double(controller.activeScreen()?.frame.minX ?? 0)
             self.clickForwarder.triggerItem(
                 item,
+                screenMinX: screenMinX,
                 temporarilyReveal: { section in
                     controller.temporarilyReveal(section: section)
                 },
-                restoreDividers: {
+                restoreDividers: { [weak self] in
+                    guard self?.engine.state.phase == .collapsed else { return }
                     controller.syncDividerWidths()
                 }
             )
@@ -191,12 +197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func presentFloatingBar() {
         guard let controller = menuBarController else { return }
         let dividers = controller.dividerPositionsOnScreen()
+        let screen = controller.activeScreen()
         let allItems = scanner.scanItems(
             hiddenDividerX: dividers.hiddenX,
-            alwaysHiddenDividerX: dividers.alwaysHiddenX
+            alwaysHiddenDividerX: dividers.alwaysHiddenX,
+            screen: screen
         )
         let hiddenItems = allItems.filter { $0.section == .hidden }
-        let screen = controller.activeScreen()
         let anchorRect = controller.mainControlButtonFrameOnScreen()
         let language = settingsStore.load().language
         let canCapture = permissionManager.isScreenRecordingGranted()
@@ -217,17 +224,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func presentSearchPalette() {
         guard let controller = menuBarController else { return }
-        if engine.state.isSearchOpen {
+        if engine.state.isSearchOpen && searchPalette.isVisible {
             searchPalette.dismissPalette()
             return
         }
         engine.openSearch()
         let dividers = controller.dividerPositionsOnScreen()
+        let screen = controller.activeScreen()
         let allItems = scanner.scanItems(
             hiddenDividerX: dividers.hiddenX,
-            alwaysHiddenDividerX: dividers.alwaysHiddenX
+            alwaysHiddenDividerX: dividers.alwaysHiddenX,
+            screen: screen
         )
-        let screen = controller.activeScreen()
         let language = settingsStore.load().language
         let canCapture = permissionManager.isScreenRecordingGranted()
 
@@ -275,7 +283,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let dividers = controller.dividerPositionsOnScreen()
                 let items = self.scanner.scanItems(
                     hiddenDividerX: dividers.hiddenX,
-                    alwaysHiddenDividerX: dividers.alwaysHiddenX
+                    alwaysHiddenDividerX: dividers.alwaysHiddenX,
+                    screen: controller.activeScreen()
                 )
                 let canCapture = self.permissionManager.isScreenRecordingGranted()
                 Task { @MainActor in
@@ -332,7 +341,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 windowID: item.windowID,
                 to: targetSection,
                 hiddenDividerFrame: hiddenFrame,
-                alwaysHiddenDividerFrame: frames.alwaysHiddenFrame
+                alwaysHiddenDividerFrame: frames.alwaysHiddenFrame,
+                screenFrame: controller.activeScreen()?.frame
             ) { success in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     controller.collapse()

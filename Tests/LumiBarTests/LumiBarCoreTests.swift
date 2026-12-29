@@ -144,8 +144,60 @@ private func runBarModelAndMatcherTests() {
         isSystemItem: true
     )
     assertTrue(bentoBox.isSystemLocked, "Control Center BentoBox is system-locked")
-    assertEqual(bentoBox.displayName, "控制中心", "BentoBox displays clean Control Center name")
+    assertEqual(bentoBox.displayName(language: .zhHans), "控制中心", "BentoBox displays Chinese Control Center name")
+    assertEqual(bentoBox.displayName(language: .en), "Control Center", "BentoBox displays English Control Center name")
     assertFalse(soundItem.isSystemLocked, "Control Center Sound sub-item remains movable")
+    assertEqual(soundItem.displayName(language: .zhHans), "声音", "Sound displays Chinese name")
+    assertEqual(soundItem.displayName(language: .en), "Sound", "Sound displays English name")
+
+    let axFallbackClock = BarItemDescriptor(
+        id: "7",
+        ownerName: "ControlCenter",
+        bundleIdentifier: "com.apple.controlcenter",
+        title: "时钟",
+        windowID: 107,
+        frameX: 1860,
+        frameY: 0,
+        frameWidth: 44,
+        frameHeight: 24,
+        section: .visible,
+        isSystemItem: true
+    )
+    assertTrue(axFallbackClock.isSystemLocked, "AX-fallback Clock title is recognized as system-locked")
+    assertEqual(axFallbackClock.displayName(language: .en), "Clock", "AX-fallback Clock localizes to English")
+
+    let inputSource = BarItemDescriptor(
+        id: "8",
+        ownerName: "TextInputMenuAgent",
+        bundleIdentifier: "com.apple.TextInputMenuAgent",
+        title: nil,
+        windowID: 108,
+        frameX: 1740,
+        frameY: 0,
+        frameWidth: 28,
+        frameHeight: 24,
+        section: .visible,
+        isSystemItem: true
+    )
+    assertEqual(inputSource.displayName(language: .zhHans), "输入法", "Input source localizes to Chinese")
+    assertEqual(inputSource.displayName(language: .en), "Input Source", "Input source localizes to English")
+
+    let localizedSearchItems = [bentoBox, soundItem, axFallbackClock, inputSource]
+    assertEqual(
+        BarItemMatcher.search(query: "声音", in: localizedSearchItems).first?.item.id,
+        "6",
+        "Localized Chinese query '声音' matches Control Center Sound"
+    )
+    assertEqual(
+        BarItemMatcher.search(query: "输入法", in: localizedSearchItems).first?.item.id,
+        "8",
+        "Localized Chinese query '输入法' matches TextInputMenuAgent"
+    )
+    assertEqual(
+        BarItemMatcher.search(query: "control center", in: localizedSearchItems).first?.item.id,
+        "5",
+        "Localized English query 'control center' matches BentoBox"
+    )
 }
 
 private func runSpacingConfigTests() {
@@ -186,6 +238,9 @@ private func runSettingsStoreTests() {
 
 private func runShortcutAndVersionTests() {
     assertEqual(ShortcutModel.defaultSearch.displayString, "⌥⇧B", "Default search shortcut is ⌥⇧B")
+    assertEqual(ShortcutModel.defaultSearch.menuKeyEquivalent, "b", "Letter shortcut maps to lowercase menu keyEquivalent")
+    assertEqual(ShortcutModel(keyCode: 49, modifiers: ShortcutModel.optionKeyMask).menuKeyEquivalent, " ", "Space maps to space keyEquivalent")
+    assertEqual(ShortcutModel(keyCode: 999, modifiers: ShortcutModel.optionKeyMask).menuKeyEquivalent, "", "Unknown keyCode maps to empty keyEquivalent")
     assertTrue(ShortcutModel.defaultSearch.isValid, "Default search shortcut is valid")
     assertFalse(ShortcutModel(keyCode: ShortcutModel.keyCodeB, modifiers: 0).isValid, "Unmodified key is invalid")
 

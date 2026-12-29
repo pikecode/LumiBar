@@ -63,6 +63,8 @@ public enum BarItemMatcher {
 
     private static func bestMatchScore(needle: String, item: BarItemDescriptor) -> Int {
         var best = 0
+        best = max(best, scoreField(needle: needle, candidate: item.displayName(language: .zhHans), weight: 105))
+        best = max(best, scoreField(needle: needle, candidate: item.displayName(language: .en), weight: 105))
         best = max(best, scoreField(needle: needle, candidate: item.ownerName, weight: 100))
         if let title = item.title {
             best = max(best, scoreField(needle: needle, candidate: title, weight: 80))

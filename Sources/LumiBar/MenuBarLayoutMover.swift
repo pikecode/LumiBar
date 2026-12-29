@@ -12,6 +12,7 @@ final class MenuBarLayoutMover {
         to targetSection: BarSection,
         hiddenDividerFrame: NSRect,
         alwaysHiddenDividerFrame: NSRect?,
+        screenFrame: NSRect? = nil,
         completion: @escaping (Bool) -> Void
     ) {
         guard AXIsProcessTrusted() else {
@@ -24,20 +25,26 @@ final class MenuBarLayoutMover {
             return
         }
 
+        let minBoundX = Double(screenFrame?.minX ?? 0)
+        let maxBoundX = Double(screenFrame?.maxX ?? 100_000)
+
         // Reject off-screen coordinates; caller must expand dividers first.
-        guard liveBounds.origin.x >= 0 else {
+        guard Double(liveBounds.origin.x) >= minBoundX - 2.0,
+              Double(liveBounds.origin.x) <= maxBoundX + 2.0 else {
             completion(false)
             return
         }
 
         let startX = Double(liveBounds.midX)
-        let startY = max(12.0, Double(liveBounds.midY))
+        let startY = Double(liveBounds.midY)
 
+        let minTargetX = minBoundX + 40.0
+        let maxTargetX = maxBoundX - 20.0
         let targetX: Double
         switch targetSection {
         case .alwaysHidden:
             let anchorMinX = Double((alwaysHiddenDividerFrame ?? hiddenDividerFrame).minX)
-            targetX = max(40.0, anchorMinX - 18.0)
+            targetX = max(minTargetX, anchorMinX - 18.0)
         case .hidden:
             if let alwaysFrame = alwaysHiddenDividerFrame {
                 let gap = Double(hiddenDividerFrame.minX - alwaysFrame.maxX)
@@ -47,10 +54,10 @@ final class MenuBarLayoutMover {
                     targetX = (Double(alwaysFrame.midX) + Double(hiddenDividerFrame.midX)) / 2.0
                 }
             } else {
-                targetX = max(40.0, Double(hiddenDividerFrame.minX) - 18.0)
+                targetX = max(minTargetX, Double(hiddenDividerFrame.minX) - 18.0)
             }
         case .visible:
-            targetX = Double(hiddenDividerFrame.maxX) + 18.0
+            targetX = min(maxTargetX, Double(hiddenDividerFrame.maxX) + 18.0)
         }
 
         if abs(targetX - startX) <= 4 {

@@ -115,29 +115,51 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
     public var isSystemLocked: Bool {
         guard bundleIdentifier == "com.apple.controlcenter" else { return false }
         let rawTitle = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return rawTitle == "BentoBox" || rawTitle == "Clock"
+        switch rawTitle {
+        case "BentoBox", "Clock", "Control Center", "控制中心", "时钟":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Human-friendly display label localized to the system preferred language.
+    public var displayName: String {
+        displayName(language: .system)
     }
 
     /// Human-friendly display label preferring ownerName, normalizing macOS system items & stripping "Item-N".
-    public var displayName: String {
+    public func displayName(language: AppLanguage) -> String {
         let cleanedTitle = Self.meaningfulTitle(title)
         if bundleIdentifier == "com.apple.TextInputMenuAgent" || ownerName == "TextInputMenuAgent" {
-            return "输入法 / Input Source"
+            return L10n.text(zh: "输入法", en: "Input Source", language: language)
         }
         if bundleIdentifier == "com.apple.controlcenter", let cleanedTitle {
             switch cleanedTitle {
-            case "BentoBox": return "控制中心"
-            case "Clock": return "时钟"
-            case "Sound": return "声音"
-            case "WiFi": return "Wi-Fi"
-            case "Bluetooth": return "蓝牙"
-            case "Battery": return "电池"
-            case "FocusModes": return "专注模式"
-            case "NowPlaying": return "播放中"
-            case "ScreenMirroring": return "隔空投屏"
-            case "AirDrop": return "隔空投送"
-            case "Display": return "显示器"
-            default: return cleanedTitle
+            case "BentoBox", "Control Center", "控制中心":
+                return L10n.text(zh: "控制中心", en: "Control Center", language: language)
+            case "Clock", "时钟":
+                return L10n.text(zh: "时钟", en: "Clock", language: language)
+            case "Sound", "声音":
+                return L10n.text(zh: "声音", en: "Sound", language: language)
+            case "WiFi", "Wi-Fi":
+                return "Wi-Fi"
+            case "Bluetooth", "蓝牙":
+                return L10n.text(zh: "蓝牙", en: "Bluetooth", language: language)
+            case "Battery", "电池":
+                return L10n.text(zh: "电池", en: "Battery", language: language)
+            case "FocusModes", "Focus", "专注模式":
+                return L10n.text(zh: "专注模式", en: "Focus", language: language)
+            case "NowPlaying", "Now Playing", "播放中":
+                return L10n.text(zh: "播放中", en: "Now Playing", language: language)
+            case "ScreenMirroring", "Screen Mirroring", "隔空投屏":
+                return L10n.text(zh: "隔空投屏", en: "Screen Mirroring", language: language)
+            case "AirDrop", "隔空投送":
+                return L10n.text(zh: "隔空投送", en: "AirDrop", language: language)
+            case "Display", "显示器":
+                return L10n.text(zh: "显示器", en: "Display", language: language)
+            default:
+                return cleanedTitle
             }
         }
         if !ownerName.isEmpty {
@@ -159,15 +181,17 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         }
         if bundleIdentifier == "com.apple.controlcenter", let raw = Self.meaningfulTitle(title) {
             switch raw {
-            case "BentoBox": return "switch.2"
-            case "Clock": return "clock.fill"
-            case "Sound": return "speaker.wave.2.fill"
-            case "WiFi": return "wifi"
-            case "Bluetooth": return "dot.radiowaves.left.and.right"
-            case "Battery": return "battery.100"
-            case "FocusModes": return "moon.fill"
-            case "NowPlaying": return "play.circle.fill"
-            case "ScreenMirroring": return "rectangle.on.rectangle"
+            case "BentoBox", "Control Center", "控制中心": return "switch.2"
+            case "Clock", "时钟": return "clock.fill"
+            case "Sound", "声音": return "speaker.wave.2.fill"
+            case "WiFi", "Wi-Fi": return "wifi"
+            case "Bluetooth", "蓝牙": return "dot.radiowaves.left.and.right"
+            case "Battery", "电池": return "battery.100"
+            case "FocusModes", "Focus", "专注模式": return "moon.fill"
+            case "NowPlaying", "Now Playing", "播放中": return "play.circle.fill"
+            case "ScreenMirroring", "Screen Mirroring", "隔空投屏": return "rectangle.on.rectangle"
+            case "AirDrop", "隔空投送": return "airplayaudio"
+            case "Display", "显示器": return "display"
             default: return "slider.horizontal.3"
             }
         }

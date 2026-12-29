@@ -8,6 +8,7 @@ final class ClickForwarder {
     /// Attempts zero-flicker AXPress first; falls back to temporary reveal + CGEvent mouse click.
     func triggerItem(
         _ item: BarItemDescriptor,
+        screenMinX: Double = 0,
         temporarilyReveal: @escaping (BarSection) -> Void,
         restoreDividers: @escaping () -> Void
     ) {
@@ -15,16 +16,16 @@ final class ClickForwarder {
             return
         }
 
-        // Fallback: temporarily reveal section, query live on-screen bounds, post synthetic click, and restore dividers.
+        // Fallback: temporarily reveal section, query live on-screen bounds, post synthetic click, and restore cursor & dividers.
         temporarilyReveal(item.section)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
             let bounds = MenuBarItemScanner.liveBounds(for: item.windowID)
             let clickX = bounds.map { Double($0.midX) } ?? (item.frameX + item.frameWidth / 2)
             let clickY = bounds.map { Double($0.midY) } ?? (item.frameY + item.frameHeight / 2)
-            if clickX >= 0 {
-                self.postClick(atX: clickX, y: max(12.0, clickY))
+            if clickX >= screenMinX - 4.0 {
+                self.postClick(atX: clickX, y: clickY)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 restoreDividers()
             }
         }
@@ -97,6 +98,7 @@ final class ClickForwarder {
 
     private func postClick(atX x: Double, y: Double) {
         guard AXIsProcessTrusted() else { return }
+        let savedCursor = CGEvent(source: nil)?.location
         let point = CGPoint(x: x, y: y)
         guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
               let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else {
@@ -104,5 +106,10 @@ final class ClickForwarder {
         }
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+        if let savedCursor {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                CGWarpMouseCursorPosition(savedCursor)
+            }
+        }
     }
 }

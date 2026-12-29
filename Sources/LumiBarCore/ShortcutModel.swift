@@ -55,6 +55,19 @@ public struct ShortcutModel: Codable, Equatable, Sendable {
         return parts
     }
 
+    /// Valid AppKit `NSMenuItem.keyEquivalent` string (empty string for unmapped key codes).
+    public var menuKeyEquivalent: String {
+        switch keyCode {
+        case 36: return "\r"
+        case 49: return " "
+        case 53: return "\u{1b}"
+        default:
+            let label = Self.keyLabel(for: keyCode)
+            guard label.count == 1 else { return "" }
+            return label.lowercased()
+        }
+    }
+
     public static func keyLabel(for keyCode: UInt32) -> String {
         switch keyCode {
         case 0: return "A"
