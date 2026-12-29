@@ -71,4 +71,79 @@ final class FloatingBarTests: XCTestCase {
         )
         XCTAssertLessThanOrEqual(many.width, visibleFrame.width - 24)
     }
+
+    func testHoverTooltipOriginClampsWithinScreenVisibleFrame() {
+        let visibleFrame = NSRect(x: 0, y: 0, width: 1512, height: 944)
+        let leftClamped = FloatingBarLayout.clampedTooltipOriginX(
+            anchorMidX: 20,
+            tooltipWidth: 140,
+            visibleFrame: visibleFrame
+        )
+        XCTAssertEqual(leftClamped, 8)
+
+        let rightClamped = FloatingBarLayout.clampedTooltipOriginX(
+            anchorMidX: 1500,
+            tooltipWidth: 140,
+            visibleFrame: visibleFrame
+        )
+        XCTAssertEqual(rightClamped, 1512 - 140 - 8)
+    }
+
+    func testMultiDisplayBelongsToScreenFiltering() {
+        // Primary display [0, 1512] with a horizontally adjacent left monitor [-1920, 0] at the same Y=0.
+        let primary = MenuBarItemScanner.ScreenScanBounds(
+            minX: 0,
+            maxX: 1512,
+            topCGY: 0,
+            menuBarHeight: 38,
+            hasHorizontallyAdjacentScreen: true
+        )
+
+        // Expanded on primary (hiddenDividerX = 1100):
+        // Item on primary is accepted
+        XCTAssertTrue(MenuBarItemScanner.belongsToScreen(
+            bounds: CGRect(x: 1200, y: 0, width: 28, height: 24),
+            screen: primary,
+            hiddenDividerX: 1100
+        ))
+        // Item on left adjacent monitor (-200) is rejected (no duplication or false hidden classification)
+        XCTAssertFalse(MenuBarItemScanner.belongsToScreen(
+            bounds: CGRect(x: -200, y: 0, width: 28, height: 24),
+            screen: primary,
+            hiddenDividerX: 1100
+        ))
+
+        // Collapsed on primary (hiddenDividerX = -8800):
+        // Primary's collapsed items (left of -8800) are accepted
+        XCTAssertTrue(MenuBarItemScanner.belongsToScreen(
+            bounds: CGRect(x: -8920, y: 0, width: 28, height: 24),
+            screen: primary,
+            hiddenDividerX: -8800
+        ))
+        // Left adjacent monitor's visible item (-200) is still rejected
+        XCTAssertFalse(MenuBarItemScanner.belongsToScreen(
+            bounds: CGRect(x: -200, y: 0, width: 28, height: 24),
+            screen: primary,
+            hiddenDividerX: -8800
+        ))
+
+        // Secondary display stacked ABOVE primary (topCGY = -1080)
+        let upperDisplay = MenuBarItemScanner.ScreenScanBounds(
+            minX: 0,
+            maxX: 1920,
+            topCGY: -1080,
+            menuBarHeight: 24,
+            hasHorizontallyAdjacentScreen: false
+        )
+        XCTAssertTrue(MenuBarItemScanner.belongsToScreen(
+            bounds: CGRect(x: 1600, y: -1080, width: 28, height: 24),
+            screen: upperDisplay,
+            hiddenDividerX: 1400
+        ))
+        XCTAssertFalse(MenuBarItemScanner.belongsToScreen(
+            bounds: CGRect(x: 1600, y: 0, width: 28, height: 24),
+            screen: upperDisplay,
+            hiddenDividerX: 1400
+        ))
+    }
 }

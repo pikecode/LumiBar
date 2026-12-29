@@ -70,4 +70,19 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(palette.numberOfRows(in: NSTableView()), 2)
         palette.dismissPalette()
     }
+
+    func testSearchPaletteResignKeyInvokesOnCloseExactlyOnce() {
+        let palette = SearchPaletteWindow()
+        var closeCount = 0
+        palette.onClose = { closeCount += 1 }
+
+        palette.show(items: [], icons: [:], language: .en, screen: nil)
+        palette.resignKey()
+        XCTAssertEqual(closeCount, 1)
+
+        // Subsequent resignKey or dismissPalette must not double-fire onClose
+        palette.resignKey()
+        palette.dismissPalette()
+        XCTAssertEqual(closeCount, 1)
+    }
 }

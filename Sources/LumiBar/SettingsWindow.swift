@@ -20,6 +20,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     let tabView = NSTabView()
     private var activationObserver: NSObjectProtocol?
     private var permissionPollTimer: Timer?
+    private var lastPermissionSnapshot: PermissionSnapshot?
 
     // Sidebar controls
     private let sidebarButtons: [SidebarRowButton]
@@ -61,7 +62,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let layoutSubheaderLabel = NSTextField(labelWithString: "")
     private let layoutSearchField = NSSearchField()
     private let layoutFilterTabs = ModernSegmentedTabs(count: 4, height: 30)
-    private let layoutBannerBox = NSView()
+    private let layoutBannerBox = AppearanceSurfaceView()
     private let layoutBannerLabel = NSTextField(wrappingLabelWithString: "")
     private let layoutBannerButton = ActionPillButton(symbolName: "lock.open.fill", style: .warning, height: 26)
     private var layoutBannerHeightConstraint: NSLayoutConstraint?
@@ -220,6 +221,7 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         permissionPollTimer?.invalidate()
         permissionPollTimer = nil
         let perms = permissionManager.currentSnapshot()
+        lastPermissionSnapshot = perms
         guard !perms.accessibilityGranted || !perms.screenRecordingGranted else { return }
 
         permissionPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
@@ -229,9 +231,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 return
             }
             let current = self.permissionManager.currentSnapshot()
-            let wasHidden = self.layoutBannerBox.isHidden
-            if current.accessibilityGranted != wasHidden {
+            if current != self.lastPermissionSnapshot {
+                self.lastPermissionSnapshot = current
                 self.reloadFromState()
+                self.refreshDiscoveredItems()
             }
             if current.accessibilityGranted && current.screenRecordingGranted {
                 timer.invalidate()
@@ -243,9 +246,13 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     // MARK: - Window Skeleton
 
     private func setupLayout() {
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 780, height: 560))
+        let root = AppearanceSurfaceView(frame: NSRect(x: 0, y: 0, width: 780, height: 560))
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        root.onAppearanceUpdate = { [weak self] view in
+            view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            self?.layoutTableView.reloadData()
+        }
+        root.applyAppearance()
 
         let sidebar = makeSidebar()
         sidebar.translatesAutoresizingMaskIntoConstraints = false
@@ -324,10 +331,13 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         sidebarVersionPill.alignment = .center
         sidebarVersionPill.translatesAutoresizingMaskIntoConstraints = false
 
-        let versionWrap = NSView()
+        let versionWrap = AppearanceSurfaceView()
         versionWrap.wantsLayer = true
         versionWrap.layer?.cornerRadius = 10
-        versionWrap.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        versionWrap.onAppearanceUpdate = { view in
+            view.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        }
+        versionWrap.applyAppearance()
         versionWrap.translatesAutoresizingMaskIntoConstraints = false
         versionWrap.addSubview(sidebarVersionPill)
         NSLayoutConstraint.activate([
@@ -495,9 +505,12 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         // Permission banner
         layoutBannerBox.wantsLayer = true
         layoutBannerBox.layer?.cornerRadius = 10
-        layoutBannerBox.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.10).cgColor
         layoutBannerBox.layer?.borderWidth = 0.5
-        layoutBannerBox.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.35).cgColor
+        layoutBannerBox.onAppearanceUpdate = { view in
+            view.layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.10).cgColor
+            view.layer?.borderColor = NSColor.systemOrange.withAlphaComponent(0.35).cgColor
+        }
+        layoutBannerBox.applyAppearance()
         layoutBannerBox.translatesAutoresizingMaskIntoConstraints = false
 
         let bannerIcon = NSImageView()
@@ -532,13 +545,16 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             layoutBannerButton.centerYAnchor.constraint(equalTo: layoutBannerBox.centerYAnchor)
         ])
 
-        let tableCard = NSView()
+        let tableCard = AppearanceSurfaceView()
         tableCard.wantsLayer = true
         tableCard.layer?.cornerRadius = 12
         tableCard.layer?.masksToBounds = true
-        tableCard.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         tableCard.layer?.borderWidth = 0.5
-        tableCard.layer?.borderColor = Self.dynamicCardBorderColor.cgColor
+        tableCard.onAppearanceUpdate = { view in
+            view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            view.layer?.borderColor = Self.dynamicCardBorderColor.cgColor
+        }
+        tableCard.applyAppearance()
         tableCard.translatesAutoresizingMaskIntoConstraints = false
 
         let appCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("item"))
@@ -771,10 +787,13 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
 
-        let badge = NSView()
+        let badge = AppearanceSurfaceView()
         badge.wantsLayer = true
         badge.layer?.cornerRadius = 6
-        badge.layer?.backgroundColor = tint.withAlphaComponent(0.15).cgColor
+        badge.onAppearanceUpdate = { view in
+            view.layer?.backgroundColor = tint.withAlphaComponent(0.15).cgColor
+        }
+        badge.applyAppearance()
         badge.translatesAutoresizingMaskIntoConstraints = false
 
         let symView = NSImageView()
@@ -832,12 +851,15 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func makeGroupedCard(rows: [NSView]) -> NSView {
-        let card = NSView()
+        let card = AppearanceSurfaceView()
         card.wantsLayer = true
         card.layer?.cornerRadius = 12
-        card.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
         card.layer?.borderWidth = 0.5
-        card.layer?.borderColor = Self.dynamicCardBorderColor.cgColor
+        card.onAppearanceUpdate = { view in
+            view.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+            view.layer?.borderColor = Self.dynamicCardBorderColor.cgColor
+        }
+        card.applyAppearance()
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView()
@@ -1157,9 +1179,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 guard let self else { return }
                 self.isMovingItem = false
                 if !moved && self.permissionManager.isAccessibilityGranted() {
+                    let localizedName = item.displayName(language: lang)
                     self.onStatusMessage?(L10n.text(
-                        zh: "「\(item.displayName)」属于 macOS 固定系统项，无法拖动移动",
-                        en: "\"\(item.displayName)\" is locked by macOS and cannot be moved",
+                        zh: "「\(localizedName)」属于 macOS 固定系统项，无法拖动移动",
+                        en: "\"\(localizedName)\" is locked by macOS and cannot be moved",
                         language: lang
                     ))
                 }
@@ -1217,31 +1240,35 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 
         let cell = NSTableCellView()
 
-        let iconWell = NSView()
+        let iconWell = AppearanceSurfaceView()
         iconWell.wantsLayer = true
         iconWell.layer?.cornerRadius = 8
-        iconWell.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+        iconWell.onAppearanceUpdate = { view in
+            view.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+        }
+        iconWell.applyAppearance()
         iconWell.translatesAutoresizingMaskIntoConstraints = false
 
+        let localizedName = item.displayName(language: lang)
         let iconView = NSImageView()
         iconView.imageScaling = .scaleProportionallyDown
         if let captured = discoveredIcons[item.id] {
             iconView.image = captured
         } else if let symbolName = item.systemSymbolName {
             let symConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-            iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: item.displayName)?
+            iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: localizedName)?
                 .withSymbolConfiguration(symConfig)
             iconView.contentTintColor = item.isSystemLocked ? .secondaryLabelColor : .controlAccentColor
         } else if let bundleID = item.bundleIdentifier,
                   let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             iconView.image = NSWorkspace.shared.icon(forFile: appURL.path)
         } else {
-            iconView.image = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: item.displayName)
+            iconView.image = NSImage(systemSymbolName: "app.dashed", accessibilityDescription: localizedName)
         }
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconWell.addSubview(iconView)
 
-        let titleLabel = NSTextField(labelWithString: item.displayName)
+        let titleLabel = NSTextField(labelWithString: localizedName)
         titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -1297,6 +1324,21 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
 }
 
 // MARK: - Helper Subviews
+
+private final class AppearanceSurfaceView: NSView {
+    var onAppearanceUpdate: ((NSView) -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearance()
+    }
+
+    func applyAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            onAppearanceUpdate?(self)
+        }
+    }
+}
 
 private final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
@@ -1414,37 +1456,45 @@ private final class SectionPillSwitcher: NSView {
         onSelect(target)
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateStyles()
+    }
+
     private func updateStyles() {
-        for (idx, btn) in buttons.enumerated() {
-            let section = sections[idx]
-            let isSelected = (section == selectedSection)
-            if isSelected {
-                switch section {
-                case .visible:
-                    btn.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            for (idx, btn) in buttons.enumerated() {
+                let section = sections[idx]
+                let isSelected = (section == selectedSection)
+                if isSelected {
+                    switch section {
+                    case .visible:
+                        btn.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+                        btn.attributedTitle = NSAttributedString(
+                            string: btn.title,
+                            attributes: [.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                        )
+                    case .hidden:
+                        btn.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+                        btn.attributedTitle = NSAttributedString(
+                            string: btn.title,
+                            attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                        )
+                    case .alwaysHidden:
+                        btn.layer?.backgroundColor = NSColor.systemOrange.cgColor
+                        btn.attributedTitle = NSAttributedString(
+                            string: btn.title,
+                            attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                        )
+                    }
+                } else {
+                    btn.layer?.backgroundColor = NSColor.clear.cgColor
                     btn.attributedTitle = NSAttributedString(
                         string: btn.title,
-                        attributes: [.foregroundColor: NSColor.labelColor, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
-                    )
-                case .hidden:
-                    btn.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-                    btn.attributedTitle = NSAttributedString(
-                        string: btn.title,
-                        attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
-                    )
-                case .alwaysHidden:
-                    btn.layer?.backgroundColor = NSColor.systemOrange.cgColor
-                    btn.attributedTitle = NSAttributedString(
-                        string: btn.title,
-                        attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold)]
+                        attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 11.5, weight: .regular)]
                     )
                 }
-            } else {
-                btn.layer?.backgroundColor = NSColor.clear.cgColor
-                btn.attributedTitle = NSAttributedString(
-                    string: btn.title,
-                    attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: 11.5, weight: .regular)]
-                )
             }
         }
     }
@@ -1532,19 +1582,26 @@ private final class SidebarRowButton: NSView {
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
     private func updateAppearance() {
-        if isSelectedNav {
-            layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-            iconView.contentTintColor = .white
-            titleLabel.textColor = .white
-            titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        } else {
-            layer?.backgroundColor = isHovered
-                ? NSColor.labelColor.withAlphaComponent(0.065).cgColor
-                : NSColor.clear.cgColor
-            iconView.contentTintColor = .secondaryLabelColor
-            titleLabel.textColor = .labelColor
-            titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isSelectedNav {
+                layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+                iconView.contentTintColor = .white
+                titleLabel.textColor = .white
+                titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            } else {
+                layer?.backgroundColor = isHovered
+                    ? NSColor.labelColor.withAlphaComponent(0.065).cgColor
+                    : NSColor.clear.cgColor
+                iconView.contentTintColor = .secondaryLabelColor
+                titleLabel.textColor = .labelColor
+                titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+            }
         }
     }
 }
@@ -1579,10 +1636,19 @@ private final class KeycapBadge: NSView {
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        }
+    }
 }
 
 private final class StatusPillView: NSView {
     private let label = NSTextField(labelWithString: "")
+    private var currentTint: NSColor = .secondaryLabelColor
 
     init() {
         super.init(frame: .zero)
@@ -1608,10 +1674,22 @@ private final class StatusPillView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshTint()
+    }
+
     func configure(text: String, tint: NSColor) {
         label.stringValue = text
-        label.textColor = tint
-        layer?.backgroundColor = tint.withAlphaComponent(0.13).cgColor
+        currentTint = tint
+        refreshTint()
+    }
+
+    private func refreshTint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            label.textColor = currentTint
+            layer?.backgroundColor = currentTint.withAlphaComponent(0.13).cgColor
+        }
     }
 }
 
@@ -1671,7 +1749,15 @@ private final class ModernSegmentedTabs: NSView {
         updateStyles()
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateStyles()
+    }
+
     private func updateStyles() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.065).cgColor
+        }
         for (idx, btn) in tabButtons.enumerated() {
             btn.isActiveTab = (idx == selectedIndex)
         }
@@ -1742,28 +1828,35 @@ private final class TabItemButton: NSView {
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateStyle()
+    }
+
     private func updateStyle() {
-        if isActiveTab {
-            layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-            layer?.borderWidth = 0.5
-            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.3).cgColor
-            shadow = {
-                let s = NSShadow()
-                s.shadowOffset = NSSize(width: 0, height: -1)
-                s.shadowBlurRadius = 2.5
-                s.shadowColor = NSColor.black.withAlphaComponent(0.10)
-                return s
-            }()
-            label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
-            label.textColor = .labelColor
-        } else {
-            layer?.backgroundColor = isHovered
-                ? NSColor.labelColor.withAlphaComponent(0.05).cgColor
-                : NSColor.clear.cgColor
-            layer?.borderWidth = 0
-            shadow = nil
-            label.font = NSFont.systemFont(ofSize: 12, weight: .regular)
-            label.textColor = isHovered ? .labelColor : .secondaryLabelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isActiveTab {
+                layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+                layer?.borderWidth = 0.5
+                layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.3).cgColor
+                shadow = {
+                    let s = NSShadow()
+                    s.shadowOffset = NSSize(width: 0, height: -1)
+                    s.shadowBlurRadius = 2.5
+                    s.shadowColor = NSColor.black.withAlphaComponent(0.10)
+                    return s
+                }()
+                label.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+                label.textColor = .labelColor
+            } else {
+                layer?.backgroundColor = isHovered
+                    ? NSColor.labelColor.withAlphaComponent(0.05).cgColor
+                    : NSColor.clear.cgColor
+                layer?.borderWidth = 0
+                shadow = nil
+                label.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+                label.textColor = isHovered ? .labelColor : .secondaryLabelColor
+            }
         }
     }
 }
@@ -1862,57 +1955,64 @@ private final class ActionPillButton: NSView {
         }
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateStyle()
+    }
+
     private func updateStyle() {
-        switch style {
-        case .secondary:
-            let bgAlpha: CGFloat = isPressed ? 0.14 : (isHovered ? 0.08 : 1.0)
-            layer?.backgroundColor = (isHovered || isPressed)
-                ? NSColor.labelColor.withAlphaComponent(bgAlpha).cgColor
-                : NSColor.controlBackgroundColor.cgColor
-            layer?.borderWidth = 0.5
-            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.42).cgColor
-            shadow = {
-                let s = NSShadow()
-                s.shadowOffset = NSSize(width: 0, height: -1)
-                s.shadowBlurRadius = 2
-                s.shadowColor = NSColor.black.withAlphaComponent(0.06)
-                return s
-            }()
-            iconView.contentTintColor = .secondaryLabelColor
-            label.textColor = .labelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            switch style {
+            case .secondary:
+                let bgAlpha: CGFloat = isPressed ? 0.14 : (isHovered ? 0.08 : 1.0)
+                layer?.backgroundColor = (isHovered || isPressed)
+                    ? NSColor.labelColor.withAlphaComponent(bgAlpha).cgColor
+                    : NSColor.controlBackgroundColor.cgColor
+                layer?.borderWidth = 0.5
+                layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.42).cgColor
+                shadow = {
+                    let s = NSShadow()
+                    s.shadowOffset = NSSize(width: 0, height: -1)
+                    s.shadowBlurRadius = 2
+                    s.shadowColor = NSColor.black.withAlphaComponent(0.06)
+                    return s
+                }()
+                iconView.contentTintColor = .secondaryLabelColor
+                label.textColor = .labelColor
 
-        case .subtle:
-            let alpha: CGFloat = isPressed ? 0.14 : (isHovered ? 0.10 : 0.06)
-            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
-            layer?.borderWidth = 0.5
-            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.28).cgColor
-            shadow = nil
-            iconView.contentTintColor = .secondaryLabelColor
-            label.textColor = .labelColor
+            case .subtle:
+                let alpha: CGFloat = isPressed ? 0.14 : (isHovered ? 0.10 : 0.06)
+                layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+                layer?.borderWidth = 0.5
+                layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.28).cgColor
+                shadow = nil
+                iconView.contentTintColor = .secondaryLabelColor
+                label.textColor = .labelColor
 
-        case .accent:
-            let tint = NSColor.controlAccentColor
-            let alpha: CGFloat = isPressed ? 0.82 : (isHovered ? 0.92 : 1.0)
-            layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
-            layer?.borderWidth = 0
-            shadow = {
-                let s = NSShadow()
-                s.shadowOffset = NSSize(width: 0, height: -1)
-                s.shadowBlurRadius = 3
-                s.shadowColor = tint.withAlphaComponent(0.28)
-                return s
-            }()
-            iconView.contentTintColor = .white
-            label.textColor = .white
+            case .accent:
+                let tint = NSColor.controlAccentColor
+                let alpha: CGFloat = isPressed ? 0.82 : (isHovered ? 0.92 : 1.0)
+                layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
+                layer?.borderWidth = 0
+                shadow = {
+                    let s = NSShadow()
+                    s.shadowOffset = NSSize(width: 0, height: -1)
+                    s.shadowBlurRadius = 3
+                    s.shadowColor = tint.withAlphaComponent(0.28)
+                    return s
+                }()
+                iconView.contentTintColor = .white
+                label.textColor = .white
 
-        case .warning:
-            let tint = NSColor.systemOrange
-            let alpha: CGFloat = isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)
-            layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
-            layer?.borderWidth = 0
-            shadow = nil
-            iconView.contentTintColor = .white
-            label.textColor = .white
+            case .warning:
+                let tint = NSColor.systemOrange
+                let alpha: CGFloat = isPressed ? 0.85 : (isHovered ? 0.94 : 1.0)
+                layer?.backgroundColor = tint.withAlphaComponent(alpha).cgColor
+                layer?.borderWidth = 0
+                shadow = nil
+                iconView.contentTintColor = .white
+                label.textColor = .white
+            }
         }
     }
 }

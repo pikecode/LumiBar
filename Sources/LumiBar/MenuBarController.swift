@@ -607,7 +607,7 @@ final class MenuBarController: NSObject {
             item.keyEquivalentModifierMask = modifiers
         }
         if let shortcut {
-            item.keyEquivalent = ShortcutModel.keyLabel(for: shortcut.keyCode).lowercased()
+            item.keyEquivalent = shortcut.menuKeyEquivalent
             var flags: NSEvent.ModifierFlags = []
             if (shortcut.modifiers & ShortcutModel.cmdKeyMask) != 0 { flags.insert(.command) }
             if (shortcut.modifiers & ShortcutModel.shiftKeyMask) != 0 { flags.insert(.shift) }
@@ -639,7 +639,6 @@ final class MenuBarController: NSObject {
         }
     }
     @objc private func menuToggleAlwaysHidden() { toggleAlwaysHidden() }
-    @objc private func menuArrangeIcons() { toggleArrangeMode() }
     @objc private func menuOpenSearch() { onOpenSearchRequested?() }
     @objc private func menuOpenLayoutSettings() { onOpenLayoutSettingsRequested?() }
     @objc private func menuOpenSettings() { onOpenSettingsRequested?() }

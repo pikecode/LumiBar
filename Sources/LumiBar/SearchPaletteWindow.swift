@@ -6,7 +6,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     var onSelectItem: ((BarItemDescriptor) -> Void)?
     var onClose: (() -> Void)?
 
-    private let visualEffect = NSVisualEffectView()
+    private let visualEffect = PaletteVisualEffectView()
     private let searchField = NSTextField()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
@@ -19,6 +19,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     private var matches: [BarItemMatch] = []
     private var icons: [String: NSImage] = [:]
     private var language: AppLanguage = .system
+    private var isPaletteOpen = false
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -47,10 +48,10 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         visualEffect.layer?.cornerRadius = 16
         visualEffect.layer?.masksToBounds = true
         visualEffect.layer?.borderWidth = 0.75
-        visualEffect.layer?.borderColor = NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark ? NSColor.white.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.11)
-        }.cgColor
+        visualEffect.onAppearanceChanged = { [weak self] in
+            self?.tableView.reloadData()
+        }
+        visualEffect.refreshBorderColor()
 
         // Top search header
         let searchIcon = NSImageView()
@@ -199,6 +200,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         self.allItems = items
         self.icons = icons
         self.language = language
+        self.isPaletteOpen = true
 
         searchField.placeholderString = L10n.text(
             zh: "搜索菜单栏图标（名称 / 首字母 / Bundle ID）...",
@@ -235,8 +237,19 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     }
 
     func dismissPalette() {
+        let wasOpen = isPaletteOpen
+        isPaletteOpen = false
         orderOut(nil)
-        onClose?()
+        if wasOpen {
+            onClose?()
+        }
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        if isPaletteOpen {
+            dismissPalette()
+        }
     }
 
     private func rebuildFooterHints(language: AppLanguage) {
@@ -279,29 +292,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     }
 
     private func makeKeycap(_ text: String, minWidth: CGFloat, height: CGFloat) -> NSView {
-        let cap = NSView()
-        cap.wantsLayer = true
-        cap.layer?.cornerRadius = 5
-        cap.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.065).cgColor
-        cap.layer?.borderWidth = 0.5
-        cap.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
-        cap.translatesAutoresizingMaskIntoConstraints = false
-
-        let label = NSTextField(labelWithString: text)
-        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
-        label.textColor = .secondaryLabelColor
-        label.alignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        cap.addSubview(label)
-
-        NSLayoutConstraint.activate([
-            cap.widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth),
-            cap.heightAnchor.constraint(equalToConstant: height),
-            label.leadingAnchor.constraint(equalTo: cap.leadingAnchor, constant: 5),
-            label.trailingAnchor.constraint(equalTo: cap.trailingAnchor, constant: -5),
-            label.centerYAnchor.constraint(equalTo: cap.centerYAnchor)
-        ])
-        return cap
+        PaletteKeycapView(text: text, minWidth: minWidth, height: height)
     }
 
     private func reloadMatches(query: String) {
@@ -404,7 +395,7 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconWell.addSubview(iconView)
 
-        let titleLabel = NSTextField(labelWithString: item.displayName)
+        let titleLabel = NSTextField(labelWithString: item.displayName(language: language))
         titleLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -475,15 +466,78 @@ final class SearchPaletteWindow: NSPanel, NSTextFieldDelegate, NSTableViewDataSo
     }
 
     private func fallbackIcon(for item: BarItemDescriptor) -> NSImage {
+        let accessibleName = item.displayName(language: language)
         if let sym = item.systemSymbolName,
-           let img = NSImage(systemSymbolName: sym, accessibilityDescription: item.displayName) {
+           let img = NSImage(systemSymbolName: sym, accessibilityDescription: accessibleName) {
             return img
         }
         if let bundleID = item.bundleIdentifier,
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: url.path)
         }
-        return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: item.displayName) ?? NSImage()
+        return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: accessibleName) ?? NSImage()
+    }
+}
+
+private final class PaletteVisualEffectView: NSVisualEffectView {
+    var onAppearanceChanged: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshBorderColor()
+        onAppearanceChanged?()
+    }
+
+    func refreshBorderColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            layer?.borderColor = (isDark
+                ? NSColor.white.withAlphaComponent(0.20)
+                : NSColor.black.withAlphaComponent(0.11)).cgColor
+        }
+    }
+}
+
+private final class PaletteKeycapView: NSView {
+    init(text: String, minWidth: CGFloat, height: CGFloat) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 5
+        layer?.borderWidth = 0.5
+        translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField(labelWithString: text)
+        label.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth),
+            heightAnchor.constraint(equalToConstant: height),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        refreshColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshColors()
+    }
+
+    private func refreshColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.065).cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+        }
     }
 }
 

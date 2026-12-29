@@ -52,7 +52,10 @@ final class FloatingHUDToast {
         visualEffect.layer?.cornerRadius = height / 2
         visualEffect.layer?.masksToBounds = true
         visualEffect.layer?.borderWidth = 0.75
-        visualEffect.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        let isDark = visualEffect.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        visualEffect.layer?.borderColor = (isDark
+            ? NSColor.white.withAlphaComponent(0.22)
+            : NSColor.black.withAlphaComponent(0.11)).cgColor
 
         visualEffect.addSubview(iconView)
         visualEffect.addSubview(label)

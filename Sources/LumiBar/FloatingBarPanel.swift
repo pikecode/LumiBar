@@ -18,7 +18,7 @@ enum FloatingBarLayout {
         anchorRect: NSRect?
     ) -> NSRect {
         let count = max(1, itemCount)
-        let trailingActionsWidth: CGFloat = 74
+        let trailingActionsWidth: CGFloat = 76
         let contentWidth = CGFloat(count) * itemSlotSize + CGFloat(max(0, count - 1)) * itemSpacing + trailingActionsWidth
         let maxAllowedWidth = max(minWidth, visibleFrame.width - 24)
         let width = min(max(contentWidth + horizontalPadding * 2, minWidth), maxAllowedWidth)
@@ -33,6 +33,18 @@ enum FloatingBarLayout {
         let originY = visibleFrame.maxY - barHeight - topGapBelowMenuBar
         return NSRect(x: clampedX, y: originY, width: width, height: barHeight)
     }
+
+    /// Clamps a centered floating caption horizontally within `visibleFrame`.
+    static func clampedTooltipOriginX(
+        anchorMidX: CGFloat,
+        tooltipWidth: CGFloat,
+        visibleFrame: NSRect
+    ) -> CGFloat {
+        let raw = anchorMidX - tooltipWidth / 2
+        let minX = visibleFrame.minX + 8
+        let maxX = max(minX, visibleFrame.maxX - tooltipWidth - 8)
+        return min(max(raw, minX), maxX)
+    }
 }
 
 /// Tactile frosted-glass floating capsule bar displayed below the menu bar.
@@ -43,11 +55,16 @@ final class FloatingBarPanel: NSPanel {
     var onOpenSearch: (() -> Void)?
     var onMoveToVisible: ((BarItemDescriptor) -> Void)?
 
-    private let visualEffectView = NSVisualEffectView()
-    private let stackView = NSStackView()
+    private let visualEffectView = FloatingGlassEffectView()
+    private let contentContainer = NSView()
+    private let itemsScrollView = HorizontalFloatingScrollView()
+    private let itemsStackView = NSStackView()
+    private let trailingStackView = NSStackView()
     private let emptyButton = NSButton(title: "", target: nil, action: nil)
     private let hoverTooltipPanel = FloatingHoverLabelPanel()
     private var trackingArea: NSTrackingArea?
+    private var presentationGeneration: Int = 0
+    private weak var currentScreen: NSScreen?
 
     init() {
         super.init(
@@ -73,15 +90,28 @@ final class FloatingBarPanel: NSPanel {
         visualEffectView.layer?.cornerRadius = 15
         visualEffectView.layer?.masksToBounds = true
         visualEffectView.layer?.borderWidth = 0.75
-        visualEffectView.layer?.borderColor = NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark ? NSColor.white.withAlphaComponent(0.22) : NSColor.black.withAlphaComponent(0.12)
-        }.cgColor
+        visualEffectView.refreshBorderColor()
 
-        stackView.orientation = .horizontal
-        stackView.alignment = .centerY
-        stackView.spacing = FloatingBarLayout.itemSpacing
-        stackView.translatesAutoresizingMaskIntoConstraints = false
+        contentContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        itemsStackView.orientation = .horizontal
+        itemsStackView.alignment = .centerY
+        itemsStackView.spacing = FloatingBarLayout.itemSpacing
+        itemsStackView.translatesAutoresizingMaskIntoConstraints = false
+
+        itemsScrollView.drawsBackground = false
+        itemsScrollView.borderType = .noBorder
+        itemsScrollView.hasHorizontalScroller = false
+        itemsScrollView.hasVerticalScroller = false
+        itemsScrollView.horizontalScrollElasticity = .allowed
+        itemsScrollView.verticalScrollElasticity = .none
+        itemsScrollView.documentView = itemsStackView
+        itemsScrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        trailingStackView.orientation = .horizontal
+        trailingStackView.alignment = .centerY
+        trailingStackView.spacing = 5
+        trailingStackView.translatesAutoresizingMaskIntoConstraints = false
 
         emptyButton.bezelStyle = .recessed
         emptyButton.isBordered = false
@@ -92,12 +122,30 @@ final class FloatingBarPanel: NSPanel {
         emptyButton.translatesAutoresizingMaskIntoConstraints = false
         emptyButton.isHidden = true
 
-        visualEffectView.addSubview(stackView)
+        contentContainer.addSubview(itemsScrollView)
+        contentContainer.addSubview(trailingStackView)
+        visualEffectView.addSubview(contentContainer)
         visualEffectView.addSubview(emptyButton)
 
         NSLayoutConstraint.activate([
-            stackView.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
-            stackView.centerYAnchor.constraint(equalTo: visualEffectView.centerYAnchor),
+            contentContainer.topAnchor.constraint(equalTo: visualEffectView.topAnchor),
+            contentContainer.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+            contentContainer.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: FloatingBarLayout.horizontalPadding),
+            contentContainer.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -FloatingBarLayout.horizontalPadding),
+
+            itemsScrollView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            itemsScrollView.trailingAnchor.constraint(equalTo: trailingStackView.leadingAnchor, constant: -6),
+            itemsScrollView.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
+            itemsScrollView.heightAnchor.constraint(equalToConstant: FloatingBarLayout.itemSlotSize),
+
+            itemsStackView.topAnchor.constraint(equalTo: itemsScrollView.contentView.topAnchor),
+            itemsStackView.bottomAnchor.constraint(equalTo: itemsScrollView.contentView.bottomAnchor),
+            itemsStackView.leadingAnchor.constraint(equalTo: itemsScrollView.contentView.leadingAnchor),
+            itemsStackView.heightAnchor.constraint(equalTo: itemsScrollView.contentView.heightAnchor),
+
+            trailingStackView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            trailingStackView.centerYAnchor.constraint(equalTo: contentContainer.centerYAnchor),
+
             emptyButton.centerXAnchor.constraint(equalTo: visualEffectView.centerXAnchor),
             emptyButton.centerYAnchor.constraint(equalTo: visualEffectView.centerYAnchor)
         ])
@@ -138,12 +186,20 @@ final class FloatingBarPanel: NSPanel {
         anchorRect: NSRect?,
         language: AppLanguage
     ) {
-        stackView.arrangedSubviews.forEach {
-            stackView.removeArrangedSubview($0)
+        presentationGeneration &+= 1
+        currentScreen = screen ?? NSScreen.main
+
+        itemsStackView.arrangedSubviews.forEach {
+            itemsStackView.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        trailingStackView.arrangedSubviews.forEach {
+            trailingStackView.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
 
         if items.isEmpty {
+            contentContainer.isHidden = true
             emptyButton.title = L10n.text(
                 zh: "暂无隐藏图标 · 打开「菜单栏布局」配置 →",
                 en: "No hidden items · Configure in Layout →",
@@ -151,11 +207,12 @@ final class FloatingBarPanel: NSPanel {
             )
             emptyButton.isHidden = false
         } else {
+            contentContainer.isHidden = false
             emptyButton.isHidden = true
             for item in items {
                 let button = FloatingItemButton(
                     item: item,
-                    image: icons[item.id] ?? fallbackIcon(for: item),
+                    image: icons[item.id] ?? fallbackIcon(for: item, language: language),
                     language: language,
                     onClick: { [weak self] clicked in
                         self?.hoverTooltipPanel.hideLabel()
@@ -170,13 +227,17 @@ final class FloatingBarPanel: NSPanel {
                         if let hoveredItem, let buttonView, let win = buttonView.window {
                             let rectInWin = buttonView.convert(buttonView.bounds, to: nil)
                             let rectOnScreen = win.convertToScreen(rectInWin)
-                            self.hoverTooltipPanel.show(text: hoveredItem.displayName, below: rectOnScreen)
+                            self.hoverTooltipPanel.show(
+                                text: hoveredItem.displayName(language: language),
+                                below: rectOnScreen,
+                                in: self.currentScreen?.visibleFrame
+                            )
                         } else {
                             self.hoverTooltipPanel.hideLabel()
                         }
                     }
                 )
-                stackView.addArrangedSubview(button)
+                itemsStackView.addArrangedSubview(button)
             }
 
             let divider = NSBox()
@@ -186,7 +247,7 @@ final class FloatingBarPanel: NSPanel {
                 divider.widthAnchor.constraint(equalToConstant: 1),
                 divider.heightAnchor.constraint(equalToConstant: 20)
             ])
-            stackView.addArrangedSubview(divider)
+            trailingStackView.addArrangedSubview(divider)
 
             let searchBtn = FloatingActionButton(
                 symbolName: "magnifyingglass",
@@ -200,12 +261,14 @@ final class FloatingBarPanel: NSPanel {
                 target: self,
                 action: #selector(openLayoutSettingsClicked)
             )
-            stackView.addArrangedSubview(searchBtn)
-            stackView.addArrangedSubview(layoutBtn)
+            trailingStackView.addArrangedSubview(searchBtn)
+            trailingStackView.addArrangedSubview(layoutBtn)
+
+            itemsStackView.layoutSubtreeIfNeeded()
+            itemsScrollView.contentView.scroll(to: .zero)
         }
 
-        let targetScreen = screen ?? NSScreen.main
-        if let targetScreen {
+        if let targetScreen = currentScreen {
             let finalFrame = FloatingBarLayout.computePanelFrame(
                 itemCount: items.isEmpty ? 6 : items.count,
                 screenFrame: targetScreen.frame,
@@ -232,13 +295,16 @@ final class FloatingBarPanel: NSPanel {
 
     func hideBar() {
         hoverTooltipPanel.hideLabel()
+        presentationGeneration &+= 1
+        let expectedGen = presentationGeneration
         guard isVisible else { return }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.12
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            self?.orderOut(nil)
+            guard let self, self.presentationGeneration == expectedGen else { return }
+            self.orderOut(nil)
         })
     }
 
@@ -252,17 +318,53 @@ final class FloatingBarPanel: NSPanel {
         onOpenSearch?()
     }
 
-    private func fallbackIcon(for item: BarItemDescriptor) -> NSImage {
+    private func fallbackIcon(for item: BarItemDescriptor, language: AppLanguage) -> NSImage {
+        let accessibleName = item.displayName(language: language)
         if let sym = item.systemSymbolName,
-           let img = NSImage(systemSymbolName: sym, accessibilityDescription: item.displayName) {
+           let img = NSImage(systemSymbolName: sym, accessibilityDescription: accessibleName) {
             return img
         }
         if let bundleID = item.bundleIdentifier,
            let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return NSWorkspace.shared.icon(forFile: appURL.path)
         }
-        return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: item.displayName)
+        return NSImage(systemSymbolName: "app.dashed", accessibilityDescription: accessibleName)
             ?? NSImage()
+    }
+}
+
+private final class FloatingGlassEffectView: NSVisualEffectView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshBorderColor()
+    }
+
+    func refreshBorderColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            layer?.borderColor = (isDark
+                ? NSColor.white.withAlphaComponent(0.22)
+                : NSColor.black.withAlphaComponent(0.12)).cgColor
+        }
+    }
+}
+
+/// Horizontal-only scroll view that translates vertical mouse wheel ticks into horizontal scrolling.
+private final class HorizontalFloatingScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        let primaryDelta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+            ? event.scrollingDeltaX
+            : event.scrollingDeltaY
+        guard primaryDelta != 0, let docView = documentView else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let maxOffset = max(0, docView.frame.width - contentView.bounds.width)
+        guard maxOffset > 0 else { return }
+        let step: CGFloat = event.hasPreciseScrollingDeltas ? primaryDelta : primaryDelta * 12
+        let targetX = min(max(0, contentView.bounds.origin.x - step), maxOffset)
+        contentView.scroll(to: NSPoint(x: targetX, y: 0))
+        reflectScrolledClipView(contentView)
     }
 }
 
@@ -300,7 +402,9 @@ private final class FloatingActionButton: NSButton {
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         contentTintColor = .labelColor
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -372,9 +476,11 @@ private final class FloatingItemButton: NSButton {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.12
-            self.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                self.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+            }
         }
         iconView.layer?.setAffineTransform(CGAffineTransform(scaleX: 1.08, y: 1.08))
         onHover(item, self)
@@ -410,7 +516,7 @@ private final class FloatingItemButton: NSButton {
 
 /// Instant Dock-style floating name caption displayed beneath the hovered icon in FloatingBarPanel.
 private final class FloatingHoverLabelPanel: NSPanel {
-    private let vfx = NSVisualEffectView()
+    private let vfx = FloatingGlassEffectView()
     private let label = NSTextField(labelWithString: "")
 
     init() {
@@ -433,7 +539,7 @@ private final class FloatingHoverLabelPanel: NSPanel {
         vfx.layer?.cornerRadius = 7
         vfx.layer?.masksToBounds = true
         vfx.layer?.borderWidth = 0.5
-        vfx.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        vfx.refreshBorderColor()
 
         label.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
         label.textColor = .labelColor
@@ -448,12 +554,21 @@ private final class FloatingHoverLabelPanel: NSPanel {
         contentView = vfx
     }
 
-    func show(text: String, below anchorRect: NSRect) {
+    func show(text: String, below anchorRect: NSRect, in visibleFrame: NSRect?) {
         label.stringValue = text
         let textW = label.intrinsicContentSize.width
         let width = max(48, min(textW + 20, 220))
         let height: CGFloat = 24
-        let originX = anchorRect.midX - width / 2
+        let originX: CGFloat
+        if let visibleFrame {
+            originX = FloatingBarLayout.clampedTooltipOriginX(
+                anchorMidX: anchorRect.midX,
+                tooltipWidth: width,
+                visibleFrame: visibleFrame
+            )
+        } else {
+            originX = anchorRect.midX - width / 2
+        }
         let originY = anchorRect.minY - height - 10
         setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
         if !isVisible {
