@@ -92,53 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         controller.onOpenSettingsRequested = { [weak self] in
-            self?.presentSettingsWindow(selectingPane: 0)
-        }
-
-        controller.onOpenLayoutSettingsRequested = { [weak self] in
-            self?.presentSettingsWindow(selectingPane: 1)
-        }
-
-        controller.onSelectDisplayModeRequested = { [weak self] mode in
-            guard let self else { return }
-            var settings = self.settingsStore.load()
-            settings.displayMode = mode
-            self.settingsStore.save(settings)
-            self.menuBarController?.refreshScreenConfiguration()
-            self.settingsWindow?.reloadFromState()
-            let msg: String
-            switch mode {
-            case .auto:
-                msg = L10n.text(zh: "展开模式：自动", en: "Display Mode: Auto", language: settings.language)
-            case .inline:
-                msg = L10n.text(zh: "展开模式：原位展开", en: "Display Mode: Inline", language: settings.language)
-            case .floatingBar:
-                msg = L10n.text(zh: "展开模式：聚合悬浮条", en: "Display Mode: Floating Bar", language: settings.language)
-            }
-            self.toast.show(message: msg)
-        }
-
-        controller.onSelectSpacingPresetRequested = { [weak self] preset in
-            guard let self else { return }
-            var settings = self.settingsStore.load()
-            settings.spacingPreset = preset
-            self.settingsStore.save(settings)
-            _ = self.spacingManager.apply(preset: preset)
-            self.settingsWindow?.reloadFromState()
-            let msg = L10n.text(
-                zh: "已切换菜单栏图标间距（新启动应用或重新登录后全面生效）",
-                en: "Menu bar spacing updated (applies to new apps or after re-login)",
-                language: settings.language
-            )
-            self.toast.show(message: msg, duration: 2.5)
-        }
-
-        controller.onCheckUpdatesRequested = { [weak self] in
-            guard let self else { return }
-            let lang = self.settingsStore.load().language
-            self.updateChecker.checkForUpdates(language: lang) { message in
-                self.toast.show(message: message)
-            }
+            self?.presentSettingsWindow()
         }
 
         searchPalette.onSelectItem = { [weak self] item in

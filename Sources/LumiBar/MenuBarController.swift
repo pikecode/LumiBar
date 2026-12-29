@@ -22,10 +22,6 @@ final class MenuBarController: NSObject {
     var onPhaseChanged: ((BarPhase) -> Void)?
     var onOpenSearchRequested: (() -> Void)?
     var onOpenSettingsRequested: (() -> Void)?
-    var onOpenLayoutSettingsRequested: (() -> Void)?
-    var onSelectDisplayModeRequested: ((BarDisplayMode) -> Void)?
-    var onSelectSpacingPresetRequested: ((MenuBarSpacingPreset) -> Void)?
-    var onCheckUpdatesRequested: (() -> Void)?
     var floatingBarFrameProvider: (() -> NSRect?)?
 
     override init() {
@@ -438,80 +434,15 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        // Group 2: Display Mode & Spacing Submenus
-        let modeParent = makeMenuItem(
-            title: L10n.text(zh: "展开模式", en: "Display Mode", language: lang),
-            symbol: "macwindow.on.rectangle",
-            action: nil
-        )
-        let modeSubmenu = NSMenu()
-        let modeSpecs: [(BarDisplayMode, String, String, String)] = [
-            (.auto, "sparkles", "自动（刘海屏悬浮条）", "Auto (Notch Floating)"),
-            (.inline, "menubar.rectangle", "原位展开", "Inline Expansion"),
-            (.floatingBar, "rectangle.topthird.inset.filled", "聚合悬浮条", "Floating Bar")
-        ]
-        for (idx, spec) in modeSpecs.enumerated() {
-            let sub = makeMenuItem(
-                title: L10n.text(zh: spec.2, en: spec.3, language: lang),
-                symbol: spec.1,
-                action: #selector(menuSelectDisplayMode(_:))
-            )
-            sub.tag = idx
-            sub.state = (settings.displayMode == spec.0) ? .on : .off
-            modeSubmenu.addItem(sub)
-        }
-        modeParent.submenu = modeSubmenu
-        menu.addItem(modeParent)
-
-        let spacingParent = makeMenuItem(
-            title: L10n.text(zh: "图标间距", en: "Icon Spacing", language: lang),
-            symbol: "arrow.left.and.right.square",
-            action: nil
-        )
-        let spacingSubmenu = NSMenu()
-        let spacingSpecs: [(MenuBarSpacingPreset, String, String)] = [
-            (.systemDefault, "系统默认", "System Default"),
-            (.compact, "紧凑 (6pt)", "Compact (6pt)"),
-            (.ultraCompact, "极简超紧 (2pt)", "Ultra-Compact (2pt)")
-        ]
-        for (idx, spec) in spacingSpecs.enumerated() {
-            let sub = makeMenuItem(
-                title: L10n.text(zh: spec.1, en: spec.2, language: lang),
-                symbol: nil,
-                action: #selector(menuSelectSpacingPreset(_:))
-            )
-            sub.tag = idx
-            sub.state = (settings.spacingPreset == spec.0) ? .on : .off
-            spacingSubmenu.addItem(sub)
-        }
-        spacingParent.submenu = spacingSubmenu
-        menu.addItem(spacingParent)
-
-        menu.addItem(.separator())
-
-        // Group 3: Layout, Preferences & Updates
-        menu.addItem(makeMenuItem(
-            title: L10n.text(zh: "菜单栏布局...", en: "Menu Bar Layout...", language: lang),
-            symbol: "slider.horizontal.3",
-            action: #selector(menuOpenLayoutSettings)
-        ))
-
+        // Group 2: Settings & Quit
         let settingsItem = makeMenuItem(
-            title: L10n.text(zh: "通用设置...", en: "Settings...", language: lang),
+            title: L10n.text(zh: "设置...", en: "Settings...", language: lang),
             symbol: "gearshape",
             action: #selector(menuOpenSettings),
             keyEquivalent: ",",
             modifiers: [.command]
         )
         menu.addItem(settingsItem)
-
-        menu.addItem(makeMenuItem(
-            title: L10n.text(zh: "检查更新...", en: "Check for Updates...", language: lang),
-            symbol: "arrow.triangle.2.circlepath",
-            action: #selector(menuCheckUpdates)
-        ))
-
-        menu.addItem(.separator())
 
         menu.addItem(makeMenuItem(
             title: L10n.text(zh: "退出 LumiBar", en: "Quit LumiBar", language: lang),
@@ -626,22 +557,8 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func menuToggleExpand() { toggleExpand() }
-    @objc private func menuSelectDisplayMode(_ sender: NSMenuItem) {
-        let modes = BarDisplayMode.allCases
-        if sender.tag >= 0, sender.tag < modes.count {
-            onSelectDisplayModeRequested?(modes[sender.tag])
-        }
-    }
-    @objc private func menuSelectSpacingPreset(_ sender: NSMenuItem) {
-        let presets = MenuBarSpacingPreset.allCases
-        if sender.tag >= 0, sender.tag < presets.count {
-            onSelectSpacingPresetRequested?(presets[sender.tag])
-        }
-    }
     @objc private func menuToggleAlwaysHidden() { toggleAlwaysHidden() }
     @objc private func menuOpenSearch() { onOpenSearchRequested?() }
-    @objc private func menuOpenLayoutSettings() { onOpenLayoutSettingsRequested?() }
     @objc private func menuOpenSettings() { onOpenSettingsRequested?() }
-    @objc private func menuCheckUpdates() { onCheckUpdatesRequested?() }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 }

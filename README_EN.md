@@ -12,12 +12,12 @@ A free, open-source (MIT), 100% offline native macOS menu bar icon manager and n
   - Native `⌘`-drag directly in the macOS menu bar is also supported at any time.
 - **Notch-Adaptive Frosted Glass Floating Bar (Fusion Mode)**:
   - Automatically detects notched MacBook displays via `NSScreen.safeAreaInsets.top` / `auxiliaryTopLeftArea` and presents an animated frosted-glass floating bar with **instant Dock-style hover captions**, zero-flicker `AXPress` click forwarding (with live-coordinate fallback), and right-click "Move Back to Visible".
-  - Switches smoothly to inline expansion on external monitors, or toggle modes anytime from the menu bar right-click menu.
+  - Switches smoothly to inline expansion on external monitors, or toggle modes anytime in Settings.
   - Instant click-outside dismissal plus optional 0.3s hover-menu-bar auto-expand.
 - **Raycast-Style Global Search (`⌥⇧B`)**:
   - Keyboard- and mouse-first frosted-glass search palette matching app names, titles, bundle IDs, and initials—featuring accent selection pills, single-click or Return triggering, keycap hints, live result counts, and empty states.
-- **Polished Menu Bar Context Menu**:
-  - Compact brand & live status header, uniform SF Symbols, native right-aligned shortcuts, and inline Display Mode & Icon Spacing submenus for instant switching.
+- **Streamlined Native Context Menu**:
+  - Compact brand & live status header with uniform SF Symbols and right-aligned shortcuts—keeping only high-frequency actions (`Show/Hide`, `Search`, `Settings... ⌘,`, `Quit ⌘Q`), while Settings remembers your last active tab.
 - **One-Click Menu Bar Spacing Compression**:
   - Switch between `Default`, `Compact (6pt)`, and `Ultra-Compact (2pt)` via global `NSStatusItemSpacing` & `NSStatusItemSelectionPadding`, freeing room for 4–5 extra icons on notched MacBooks.
 - **Ultra-Lightweight & Progressive Permissions**:
@@ -41,7 +41,7 @@ A free, open-source (MIT), 100% offline native macOS menu bar icon manager and n
 ## Build & Test
 
 ```bash
-# Run core self-tests (63 assertions) and XCTest suite
+# Run core self-tests (76 assertions) and XCTest suite
 swift run LumiBarSelfTest
 swift test
 
