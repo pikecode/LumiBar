@@ -42,6 +42,8 @@
 
 ### 方式一：Homebrew 安装（推荐）
 ```bash
+brew tap pikecode/tap
+brew trust pikecode/tap
 brew install --cask --no-quarantine pikecode/tap/lumibar
 ```
 

@@ -42,6 +42,8 @@ A free, open-source (MIT), 100% offline native macOS menu bar icon manager and n
 
 ### Option 1: Homebrew (Recommended)
 ```bash
+brew tap pikecode/tap
+brew trust pikecode/tap
 brew install --cask --no-quarantine pikecode/tap/lumibar
 ```
 
