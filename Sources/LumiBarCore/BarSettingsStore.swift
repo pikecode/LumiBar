@@ -7,6 +7,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
     public var floatingBarStyle: FloatingBarStyle
     public var autoCollapseDelay: AutoCollapseDelay
     public var expandOnHover: Bool
+    public var monitorHiddenAppBadges: Bool
     public var alwaysHiddenEnabled: Bool
     public var showAlwaysHiddenWithOptionKey: Bool
     public var launchAtLogin: Bool
@@ -22,6 +23,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         floatingBarStyle: FloatingBarStyle = .dynamicIsland,
         autoCollapseDelay: AutoCollapseDelay = .seconds5,
         expandOnHover: Bool = false,
+        monitorHiddenAppBadges: Bool = false,
         alwaysHiddenEnabled: Bool = false,
         showAlwaysHiddenWithOptionKey: Bool = true,
         launchAtLogin: Bool = false,
@@ -36,6 +38,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         self.floatingBarStyle = floatingBarStyle
         self.autoCollapseDelay = autoCollapseDelay
         self.expandOnHover = expandOnHover
+        self.monitorHiddenAppBadges = monitorHiddenAppBadges
         self.alwaysHiddenEnabled = alwaysHiddenEnabled
         self.showAlwaysHiddenWithOptionKey = showAlwaysHiddenWithOptionKey
         self.launchAtLogin = launchAtLogin
@@ -53,6 +56,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         floatingBarStyle = try container.decodeIfPresent(FloatingBarStyle.self, forKey: .floatingBarStyle) ?? .dynamicIsland
         autoCollapseDelay = try container.decodeIfPresent(AutoCollapseDelay.self, forKey: .autoCollapseDelay) ?? .seconds5
         expandOnHover = try container.decodeIfPresent(Bool.self, forKey: .expandOnHover) ?? false
+        monitorHiddenAppBadges = try container.decodeIfPresent(Bool.self, forKey: .monitorHiddenAppBadges) ?? false
         alwaysHiddenEnabled = try container.decodeIfPresent(Bool.self, forKey: .alwaysHiddenEnabled) ?? false
         showAlwaysHiddenWithOptionKey = try container.decodeIfPresent(Bool.self, forKey: .showAlwaysHiddenWithOptionKey) ?? true
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false

@@ -60,7 +60,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dockBadgeMonitor.onSummaryChanged = { [weak self] summary in
             self?.menuBarController?.updateNotificationBadge(summary.menuBarBadgeText)
         }
-        dockBadgeMonitor.start()
+        syncDockBadgeMonitoring()
+    }
+
+    private func syncDockBadgeMonitoring() {
+        if settingsStore.load().monitorHiddenAppBadges {
+            dockBadgeMonitor.start()
+        } else {
+            dockBadgeMonitor.stop()
+            menuBarController?.updateNotificationBadge(nil)
+        }
     }
 
     deinit {
@@ -86,7 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             self.needsAXCacheRefresh = false
             self.lastExpandedAXScanDate = Date()
-            self.dockBadgeMonitor.refreshNow()
+            if self.settingsStore.load().monitorHiddenAppBadges {
+                self.dockBadgeMonitor.refreshNow()
+            }
         }
 
         controller.floatingBarFrameProvider = { [weak self] in
@@ -256,7 +267,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scanItemsRefreshingIfNeeded(forceReveal: false) { [weak self] allItems in
             guard let self, self.engine.state.phase == .expandedFloatingBar else { return }
             let hiddenItems = allItems.filter { $0.section == .hidden }
-            let badgeSummary = self.dockBadgeMonitor.refreshNow()
+            let badgeMap: [String: String] = settings.monitorHiddenAppBadges
+                ? self.dockBadgeMonitor.refreshNow().perItemID
+                : [:]
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let icons = canCapture ? await self.capturer.captureIcons(for: hiddenItems) : [:]
@@ -268,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     anchorRect: anchorRect,
                     language: language,
                     style: style,
-                    badges: badgeSummary.perItemID
+                    badges: badgeMap
                 )
             }
         }
@@ -307,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.onSettingsChanged = { [weak self] settings in
                 self?.hotkeyManager.register(settings: settings)
                 self?.menuBarController?.refreshScreenConfiguration()
+                self?.syncDockBadgeMonitoring()
             }
             window.onSpacingApplied = { [weak self] _ in
                 guard let self else { return }
@@ -413,7 +427,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                     self.needsAXCacheRefresh = false
                     self.lastExpandedAXScanDate = Date()
-                    self.dockBadgeMonitor.refreshNow()
+                    if self.settingsStore.load().monitorHiddenAppBadges {
+                        self.dockBadgeMonitor.refreshNow()
+                    }
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         completion(success)
@@ -465,7 +481,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                     self.needsAXCacheRefresh = false
                     self.lastExpandedAXScanDate = Date()
-                    self.dockBadgeMonitor.refreshNow()
+                    if self.settingsStore.load().monitorHiddenAppBadges {
+                        self.dockBadgeMonitor.refreshNow()
+                    }
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         if !success {

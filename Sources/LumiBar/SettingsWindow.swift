@@ -57,6 +57,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let optionPeekSubtitleLabel = NSTextField(labelWithString: "")
     private let optionPeekSwitch = NSSwitch()
 
+    private let badgeMonitorTitleLabel = NSTextField(labelWithString: "")
+    private let badgeMonitorSubtitleLabel = NSTextField(labelWithString: "")
+    private let badgeMonitorSwitch = NSSwitch()
+
     private let appearanceSectionTitle = NSTextField(labelWithString: "")
     private let spacingTitleLabel = NSTextField(labelWithString: "")
     private let spacingSubtitleLabel = NSTextField(labelWithString: "")
@@ -438,12 +442,17 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         optionPeekSwitch.target = self
         optionPeekSwitch.action = #selector(optionPeekChanged)
 
+        badgeMonitorSwitch.controlSize = .small
+        badgeMonitorSwitch.target = self
+        badgeMonitorSwitch.action = #selector(badgeMonitorChanged)
+
         let behaviorCard = makeGroupedCard(rows: [
             makeSettingRow(symbol: "power", tint: .systemBlue, title: launchTitleLabel, subtitle: launchSubtitleLabel, control: launchSwitch),
             makeSettingRow(symbol: "macwindow.on.rectangle", tint: .systemIndigo, title: displayModeTitleLabel, subtitle: displayModeSubtitleLabel, control: displayModeTabs),
             makeSettingRow(symbol: "cursorarrow.motionlines", tint: .systemTeal, title: hoverTitleLabel, subtitle: hoverSubtitleLabel, control: hoverSwitch),
             makeSettingRow(symbol: "timer", tint: .systemOrange, title: autoCollapseTitleLabel, subtitle: nil, control: autoCollapsePopup),
-            makeSettingRow(symbol: "option", tint: .systemPurple, title: optionPeekTitleLabel, subtitle: optionPeekSubtitleLabel, control: optionPeekSwitch)
+            makeSettingRow(symbol: "option", tint: .systemPurple, title: optionPeekTitleLabel, subtitle: optionPeekSubtitleLabel, control: optionPeekSwitch),
+            makeSettingRow(symbol: "app.badge.fill", tint: .systemRed, title: badgeMonitorTitleLabel, subtitle: badgeMonitorSubtitleLabel, control: badgeMonitorSwitch)
         ])
 
         spacingTabs.onSelect = { [weak self] idx in
@@ -991,6 +1000,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         optionPeekSubtitleLabel.stringValue = L10n.text(zh: "仅当光标位于菜单栏区域时触发，不干扰打字", en: "Only triggers while cursor is over the menu bar", language: lang)
         optionPeekSwitch.state = settings.showAlwaysHiddenWithOptionKey ? .on : .off
 
+        badgeMonitorTitleLabel.stringValue = L10n.text(zh: "监听折叠应用未读角标", en: "Show Hidden App Badges", language: lang)
+        badgeMonitorSubtitleLabel.stringValue = L10n.text(zh: "后台读取 Dock 未读角标并显示红点（macOS 27 会持续显示系统保护提示）", en: "Poll Dock badges for hidden apps (keeps macOS 27 override indicator active)", language: lang)
+        badgeMonitorSwitch.state = settings.monitorHiddenAppBadges ? .on : .off
+
         appearanceSectionTitle.stringValue = L10n.text(zh: "外观与语言", en: "APPEARANCE & LANGUAGE", language: lang)
         spacingTitleLabel.stringValue = L10n.text(zh: "菜单栏图标间距", en: "Icon Spacing", language: lang)
         spacingSubtitleLabel.stringValue = L10n.text(zh: "紧凑模式可为刘海屏多腾出 4–5 个图标空间", en: "Compact spacing frees room for 4–5 extra icons", language: lang)
@@ -1137,6 +1150,13 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     @objc private func optionPeekChanged() {
         var settings = settingsStore.load()
         settings.showAlwaysHiddenWithOptionKey = optionPeekSwitch.state == .on
+        settingsStore.save(settings)
+        onSettingsChanged?(settings)
+    }
+
+    @objc private func badgeMonitorChanged() {
+        var settings = settingsStore.load()
+        settings.monitorHiddenAppBadges = badgeMonitorSwitch.state == .on
         settingsStore.save(settings)
         onSettingsChanged?(settings)
     }
