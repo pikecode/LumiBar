@@ -294,4 +294,89 @@ final class FloatingBarTests: XCTestCase {
         XCTAssertEqual(clock.systemSymbolName, "clock.fill")
         XCTAssertTrue(clock.isSystemLocked)
     }
+
+    func testDynamicIslandFloatingPillLayoutBelowMenuBar() {
+        let screen = NSRect(x: 0, y: 0, width: 1710, height: 1112)
+        let visible = NSRect(x: 0, y: 0, width: 1710, height: 1074)
+        let anchor = NSRect(x: 1393, y: 1074, width: 34, height: 38)
+
+        let geom = FloatingBarLayout.computeIslandFrame(
+            itemCount: 5,
+            screenFrame: screen,
+            visibleFrame: visible,
+            anchorRect: anchor
+        )
+        // Floats cleanly below the menu bar (never overlaps hardware notch)
+        XCTAssertLessThan(geom.expanded.maxY, visible.maxY)
+        XCTAssertEqual(geom.expanded.height, FloatingBarLayout.barHeight)
+        XCTAssertEqual(geom.expanded.midX, geom.collapsed.midX, accuracy: 0.5)
+        XCTAssertGreaterThan(geom.expanded.width, geom.collapsed.width)
+        XCTAssertGreaterThan(geom.expanded.height, geom.collapsed.height)
+    }
+
+    func testDockBadgeAggregationForHiddenItems() {
+        let wechatHidden = BarItemDescriptor(
+            id: "wc-1",
+            ownerName: "微信",
+            bundleIdentifier: "com.tencent.xinWeChat",
+            title: nil,
+            windowID: 101,
+            frameX: 1100,
+            frameY: 0,
+            frameWidth: 32,
+            frameHeight: 24,
+            section: .hidden
+        )
+        let slackVisible = BarItemDescriptor(
+            id: "sl-1",
+            ownerName: "Slack",
+            bundleIdentifier: "com.tinyspeck.slackmacgap",
+            title: nil,
+            windowID: 102,
+            frameX: 1450,
+            frameY: 0,
+            frameWidth: 32,
+            frameHeight: 24,
+            section: .visible
+        )
+        let feishuHidden = BarItemDescriptor(
+            id: "fs-1",
+            ownerName: "飞书",
+            bundleIdentifier: "com.electron.lark",
+            title: nil,
+            windowID: 103,
+            frameX: 1050,
+            frameY: 0,
+            frameWidth: 32,
+            frameHeight: 24,
+            section: .hidden
+        )
+
+        let summary = DockBadgeMonitor.aggregateBadges(
+            hiddenItems: [wechatHidden, slackVisible, feishuHidden],
+            dockBadgesByBundleID: [
+                "com.tencent.xinWeChat": "3",
+                "com.tinyspeck.slackmacgap": "9",
+                "com.electron.lark": "2"
+            ],
+            dockBadgesByTitle: [:]
+        )
+
+        // Visible Slack badge is excluded; hidden WeChat (3) + Feishu (2) = 5
+        XCTAssertEqual(summary.totalNumericCount, 5)
+        XCTAssertEqual(summary.menuBarBadgeText, "5")
+        XCTAssertEqual(summary.perItemID["wc-1"], "3")
+        XCTAssertEqual(summary.perItemID["fs-1"], "2")
+        XCTAssertNil(summary.perItemID["sl-1"])
+
+        // Non-numeric badge produces dot indicator
+        let dotSummary = DockBadgeMonitor.aggregateBadges(
+            hiddenItems: [wechatHidden],
+            dockBadgesByBundleID: ["com.tencent.xinWeChat": "•"],
+            dockBadgesByTitle: [:]
+        )
+        XCTAssertTrue(dotSummary.hasAnyBadge)
+        XCTAssertEqual(dotSummary.totalNumericCount, 0)
+        XCTAssertEqual(dotSummary.menuBarBadgeText, "•")
+    }
 }

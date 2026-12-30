@@ -42,6 +42,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
     private let displayModeSubtitleLabel = NSTextField(labelWithString: "")
     private let displayModeTabs = ModernSegmentedTabs(count: 3, height: 28)
 
+    private let floatingStyleTitleLabel = NSTextField(labelWithString: "")
+    private let floatingStyleSubtitleLabel = NSTextField(labelWithString: "")
+    private let floatingStyleTabs = ModernSegmentedTabs(count: 2, height: 28)
+
     private let hoverTitleLabel = NSTextField(labelWithString: "")
     private let hoverSubtitleLabel = NSTextField(labelWithString: "")
     private let hoverSwitch = NSSwitch()
@@ -446,11 +450,16 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
             self?.spacingIndexChanged(idx)
         }
 
+        floatingStyleTabs.onSelect = { [weak self] idx in
+            self?.floatingStyleIndexChanged(idx)
+        }
+
         languagePopup.controlSize = .small
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
 
         let appearanceCard = makeGroupedCard(rows: [
+            makeSettingRow(symbol: "sparkles.rectangle.stack.fill", tint: .labelColor, title: floatingStyleTitleLabel, subtitle: floatingStyleSubtitleLabel, control: floatingStyleTabs),
             makeSettingRow(symbol: "arrow.left.and.right.square.fill", tint: .systemCyan, title: spacingTitleLabel, subtitle: spacingSubtitleLabel, control: spacingTabs),
             makeSettingRow(symbol: "globe", tint: .systemGreen, title: languageTitleLabel, subtitle: nil, control: languagePopup)
         ])
@@ -956,6 +965,14 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         ])
         displayModeTabs.selectedIndex = BarDisplayMode.allCases.firstIndex(of: settings.displayMode) ?? 0
 
+        floatingStyleTitleLabel.stringValue = L10n.text(zh: "悬浮外观", en: "Floating Style", language: lang)
+        floatingStyleSubtitleLabel.stringValue = L10n.text(zh: "纯黑灵动胶囊悬浮在菜单栏下方展开，也可切换毛玻璃", en: "Pure black Dynamic Island pill floating below the menu bar", language: lang)
+        floatingStyleTabs.setLabels([
+            L10n.text(zh: "灵动岛", en: "Dynamic Island", language: lang),
+            L10n.text(zh: "毛玻璃", en: "Classic Glass", language: lang)
+        ])
+        floatingStyleTabs.selectedIndex = FloatingBarStyle.allCases.firstIndex(of: settings.floatingBarStyle) ?? 0
+
         hoverTitleLabel.stringValue = L10n.text(zh: "悬停菜单栏自动展开", en: "Hover Menu Bar to Expand", language: lang)
         hoverSubtitleLabel.stringValue = L10n.text(zh: "光标移入顶部菜单栏停留 0.3 秒自动展开", en: "Dwell 0.3s in the top menu bar to reveal items", language: lang)
         hoverSwitch.state = settings.expandOnHover ? .on : .off
@@ -1086,6 +1103,15 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
         var settings = settingsStore.load()
         if idx >= 0, idx < BarDisplayMode.allCases.count {
             settings.displayMode = BarDisplayMode.allCases[idx]
+            settingsStore.save(settings)
+            onSettingsChanged?(settings)
+        }
+    }
+
+    private func floatingStyleIndexChanged(_ idx: Int) {
+        var settings = settingsStore.load()
+        if idx >= 0, idx < FloatingBarStyle.allCases.count {
+            settings.floatingBarStyle = FloatingBarStyle.allCases[idx]
             settingsStore.save(settings)
             onSettingsChanged?(settings)
         }

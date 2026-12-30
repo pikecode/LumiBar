@@ -20,6 +20,14 @@ public enum BarDisplayMode: String, Codable, CaseIterable, Sendable, Equatable {
     case floatingBar
 }
 
+/// Visual appearance of the floating bar when expanded.
+public enum FloatingBarStyle: String, Codable, CaseIterable, Sendable, Equatable {
+    /// Pure black Dynamic Island expanding seamlessly from the MacBook notch.
+    case dynamicIsland
+    /// Classic translucent frosted-glass capsule below the menu bar.
+    case classicGlass
+}
+
 /// Auto-collapse timeout presets after expanding hidden items.
 public enum AutoCollapseDelay: String, Codable, CaseIterable, Sendable, Equatable {
     case seconds3

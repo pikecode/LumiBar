@@ -228,7 +228,11 @@ final class MenuBarItemScanner {
             results.append(descriptor)
         }
 
-        return results.sorted { $0.frameX < $1.frameX }
+        let sorted = results.sorted { $0.frameX < $1.frameX }
+        Self.axRegistryLock.lock()
+        Self.lastKnownHiddenItems = sorted.filter { $0.section != .visible }
+        Self.axRegistryLock.unlock()
+        return sorted
     }
 
     private struct AXExtraCandidate {
@@ -358,11 +362,21 @@ final class MenuBarItemScanner {
     private static let axRegistryLock = NSLock()
     private static var axRegistry: [UInt32: AXItemRef] = [:]
     private static var cachedHiddenAXItems: [(pid: Int32, item: BarItemDescriptor)] = []
+    private static var lastKnownHiddenItems: [BarItemDescriptor] = []
 
     var hasCachedHiddenAXItems: Bool {
         Self.axRegistryLock.lock()
         defer { Self.axRegistryLock.unlock() }
         return !Self.cachedHiddenAXItems.isEmpty
+    }
+
+    /// Returns the most recently discovered hidden/always-hidden items without triggering any menu bar expansion.
+    func currentHiddenItemsSnapshot() -> [BarItemDescriptor] {
+        Self.axRegistryLock.lock()
+        let axCached = Self.cachedHiddenAXItems.map(\.item)
+        let fallback = Self.lastKnownHiddenItems
+        Self.axRegistryLock.unlock()
+        return axCached.isEmpty ? fallback : axCached
     }
 
     private static func registerAXItem(
@@ -598,6 +612,10 @@ final class MenuBarItemScanner {
         }
         Self.axRegistryLock.unlock()
 
-        return results.sorted { $0.frameX < $1.frameX }
+        let sorted = results.sorted { $0.frameX < $1.frameX }
+        Self.axRegistryLock.lock()
+        Self.lastKnownHiddenItems = sorted.filter { $0.section != .visible }
+        Self.axRegistryLock.unlock()
+        return sorted
     }
 }

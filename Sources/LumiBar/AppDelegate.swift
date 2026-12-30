@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launchAtLoginManager = LaunchAtLoginManager()
     private let updateChecker = UpdateChecker()
     private let layoutMover = MenuBarLayoutMover()
+    private let dockBadgeMonitor = DockBadgeMonitor()
 
     private var menuBarController: MenuBarController?
     private var settingsWindow: SettingsWindow?
@@ -52,9 +53,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         wireCallbacks(controller: controller)
         registerHotkeys()
+
+        dockBadgeMonitor.hiddenItemsProvider = { [weak self] in
+            self?.scanner.currentHiddenItemsSnapshot() ?? []
+        }
+        dockBadgeMonitor.onSummaryChanged = { [weak self] summary in
+            self?.menuBarController?.updateNotificationBadge(summary.menuBarBadgeText)
+        }
+        dockBadgeMonitor.start()
     }
 
     deinit {
+        dockBadgeMonitor.stop()
         if let appLaunchObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(appLaunchObserver)
         }
@@ -76,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             self.needsAXCacheRefresh = false
             self.lastExpandedAXScanDate = Date()
+            self.dockBadgeMonitor.refreshNow()
         }
 
         controller.floatingBarFrameProvider = { [weak self] in
@@ -237,12 +248,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let controller = menuBarController else { return }
         let screen = controller.activeScreen()
         let anchorRect = controller.mainControlButtonFrameOnScreen()
-        let language = settingsStore.load().language
+        let settings = settingsStore.load()
+        let language = settings.language
+        let style = settings.floatingBarStyle
         let canCapture = permissionManager.isScreenRecordingGranted()
 
         scanItemsRefreshingIfNeeded(forceReveal: false) { [weak self] allItems in
             guard let self, self.engine.state.phase == .expandedFloatingBar else { return }
             let hiddenItems = allItems.filter { $0.section == .hidden }
+            let badgeSummary = self.dockBadgeMonitor.refreshNow()
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let icons = canCapture ? await self.capturer.captureIcons(for: hiddenItems) : [:]
@@ -252,7 +266,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     icons: icons,
                     screen: screen,
                     anchorRect: anchorRect,
-                    language: language
+                    language: language,
+                    style: style,
+                    badges: badgeSummary.perItemID
                 )
             }
         }
@@ -397,6 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                     self.needsAXCacheRefresh = false
                     self.lastExpandedAXScanDate = Date()
+                    self.dockBadgeMonitor.refreshNow()
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         completion(success)
@@ -448,6 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                     self.needsAXCacheRefresh = false
                     self.lastExpandedAXScanDate = Date()
+                    self.dockBadgeMonitor.refreshNow()
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         if !success {

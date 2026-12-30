@@ -4,6 +4,7 @@ import Foundation
 public struct BarSettings: Codable, Equatable, Sendable {
     public var language: AppLanguage
     public var displayMode: BarDisplayMode
+    public var floatingBarStyle: FloatingBarStyle
     public var autoCollapseDelay: AutoCollapseDelay
     public var expandOnHover: Bool
     public var alwaysHiddenEnabled: Bool
@@ -18,6 +19,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
     public init(
         language: AppLanguage = .system,
         displayMode: BarDisplayMode = .auto,
+        floatingBarStyle: FloatingBarStyle = .dynamicIsland,
         autoCollapseDelay: AutoCollapseDelay = .seconds5,
         expandOnHover: Bool = false,
         alwaysHiddenEnabled: Bool = false,
@@ -31,6 +33,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
     ) {
         self.language = language
         self.displayMode = displayMode
+        self.floatingBarStyle = floatingBarStyle
         self.autoCollapseDelay = autoCollapseDelay
         self.expandOnHover = expandOnHover
         self.alwaysHiddenEnabled = alwaysHiddenEnabled
@@ -47,6 +50,7 @@ public struct BarSettings: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         language = try container.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .system
         displayMode = try container.decodeIfPresent(BarDisplayMode.self, forKey: .displayMode) ?? .auto
+        floatingBarStyle = try container.decodeIfPresent(FloatingBarStyle.self, forKey: .floatingBarStyle) ?? .dynamicIsland
         autoCollapseDelay = try container.decodeIfPresent(AutoCollapseDelay.self, forKey: .autoCollapseDelay) ?? .seconds5
         expandOnHover = try container.decodeIfPresent(Bool.self, forKey: .expandOnHover) ?? false
         alwaysHiddenEnabled = try container.decodeIfPresent(Bool.self, forKey: .alwaysHiddenEnabled) ?? false

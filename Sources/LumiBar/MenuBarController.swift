@@ -20,6 +20,8 @@ final class MenuBarController: NSObject {
     private var screenObserver: NSObjectProtocol?
     private var lastExpandedHiddenX: Double?
     private var lastExpandedAlwaysHiddenX: Double?
+    private var notificationBadgeText: String?
+    private let notificationDotView = NSView()
 
     var onPhaseChanged: ((BarPhase) -> Void)?
     var onOpenSearchRequested: (() -> Void)?
@@ -327,6 +329,20 @@ final class MenuBarController: NSObject {
             button.action = #selector(handleMainButtonClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "LumiBar"
+            button.imagePosition = .imageLeading
+
+            notificationDotView.wantsLayer = true
+            notificationDotView.layer?.backgroundColor = NSColor.systemRed.cgColor
+            notificationDotView.layer?.cornerRadius = 3
+            notificationDotView.isHidden = true
+            notificationDotView.translatesAutoresizingMaskIntoConstraints = false
+            button.addSubview(notificationDotView)
+            NSLayoutConstraint.activate([
+                notificationDotView.widthAnchor.constraint(equalToConstant: 6),
+                notificationDotView.heightAnchor.constraint(equalToConstant: 6),
+                notificationDotView.topAnchor.constraint(equalTo: button.topAnchor, constant: 4),
+                notificationDotView.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -4)
+            ])
         }
 
         configureDividerButton(hiddenDividerItem.button, symbol: "│", tooltip: "LumiBar Hidden Divider")
@@ -485,6 +501,12 @@ final class MenuBarController: NSObject {
         onPhaseChanged?(engine.state.phase)
     }
 
+    func updateNotificationBadge(_ badgeText: String?) {
+        guard notificationBadgeText != badgeText else { return }
+        notificationBadgeText = badgeText
+        updateMainIcon()
+    }
+
     private func updateMainIcon() {
         guard let button = mainControlItem.button else { return }
         let symbolName: String
@@ -499,6 +521,19 @@ final class MenuBarController: NSObject {
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
+
+        if let badge = notificationBadgeText, !badge.isEmpty {
+            notificationDotView.isHidden = false
+            if badge == "•" {
+                button.title = ""
+            } else {
+                button.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+                button.title = " \(badge)"
+            }
+        } else {
+            notificationDotView.isHidden = true
+            button.title = ""
+        }
     }
 
     private func updateAutoCollapseTimer() {
