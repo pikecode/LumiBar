@@ -40,10 +40,15 @@
 
 ## 安装与构建
 
-### 方式一：下载 Release DMG
+### 方式一：Homebrew 安装（推荐）
+```bash
+brew install --cask --no-quarantine pikecode/tap/lumibar
+```
+
+### 方式二：下载 Release DMG
 前往 [GitHub Releases](https://github.com/pikecode/LumiBar/releases) 下载 `LumiBar-<version>-universal.dmg`，将 `LumiBar.app` 拖入「应用程序」即可。
 
-### 方式二：源码构建与测试
+### 方式三：源码构建与测试
 ```bash
 # 运行核心自检（76 项断言）与 XCTest 套件
 swift run LumiBarSelfTest

@@ -38,7 +38,17 @@ A free, open-source (MIT), 100% offline native macOS menu bar icon manager and n
 
 - macOS 14.0 (Sonoma) or later (Apple Silicon & Intel Universal)
 
-## Build & Test
+## Installation & Build
+
+### Option 1: Homebrew (Recommended)
+```bash
+brew install --cask --no-quarantine pikecode/tap/lumibar
+```
+
+### Option 2: Download Release DMG
+Download `LumiBar-<version>-universal.dmg` from [GitHub Releases](https://github.com/pikecode/LumiBar/releases) and drag `LumiBar.app` into `/Applications`.
+
+### Option 3: Build & Test from Source
 
 ```bash
 # Run core self-tests (76 assertions) and XCTest suite
