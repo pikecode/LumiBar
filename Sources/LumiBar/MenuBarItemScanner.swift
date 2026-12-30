@@ -86,18 +86,17 @@ final class MenuBarItemScanner {
 
     /// Looks up the live CGWindow bounds (top-left global coordinates) for a specific status item window.
     static func liveBounds(for windowID: UInt32) -> CGRect? {
-        guard let windowList = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
-            return nil
-        }
-        for info in windowList {
-            guard let id = info[kCGWindowNumber as String] as? UInt32, id == windowID,
-                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
-                continue
+        if let windowList = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] {
+            for info in windowList {
+                guard let id = info[kCGWindowNumber as String] as? UInt32, id == windowID,
+                      let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                      let bounds = CGRect(dictionaryRepresentation: boundsDict) else {
+                    continue
+                }
+                return bounds
             }
-            return bounds
         }
-        return nil
+        return liveAXBounds(for: windowID)
     }
 
     /// Scans current menu bar status items from WindowServer, optionally scoped to `screen`.
@@ -105,7 +104,8 @@ final class MenuBarItemScanner {
         hiddenDividerX: Double?,
         alwaysHiddenDividerX: Double?,
         screen: NSScreen? = nil,
-        includeSystemItems: Bool = true
+        includeSystemItems: Bool = true,
+        isExpandedLayout: Bool = false
     ) -> [BarItemDescriptor] {
         guard let windowList = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] else {
             return []
@@ -127,6 +127,7 @@ final class MenuBarItemScanner {
         }
 
         var rawItems: [RawItem] = []
+        var sawExternalStatusWindow = false
 
         for info in windowList {
             guard let layer = info[kCGWindowLayer as String] as? Int,
@@ -151,6 +152,8 @@ final class MenuBarItemScanner {
                 }
             }
 
+            sawExternalStatusWindow = true
+
             let ownerName = (info[kCGWindowOwnerName as String] as? String) ?? ""
             let title = info[kCGWindowName as String] as? String
             let app = NSRunningApplication(processIdentifier: pid)
@@ -170,6 +173,19 @@ final class MenuBarItemScanner {
                 title: title,
                 isSystem: isSystem
             ))
+        }
+
+        // macOS 27+ unifies menu bar rendering under MenuBarAgent (layer 24) and no longer
+        // exposes per-item layer-25 windows via CGWindowListCopyWindowInfo. Fall back to AXExtrasMenuBar.
+        if !sawExternalStatusWindow, rawItems.isEmpty, AXIsProcessTrusted() {
+            return scanItemsViaAX(
+                hiddenDividerX: hiddenDividerX,
+                alwaysHiddenDividerX: alwaysHiddenDividerX,
+                targetBounds: targetBounds,
+                includeSystemItems: includeSystemItems,
+                selfPID: selfPID,
+                isExpandedLayout: isExpandedLayout
+            )
         }
 
         // When Screen Recording is not granted, macOS omits `kCGWindowName` (title == nil) for other apps.
@@ -267,7 +283,7 @@ final class MenuBarItemScanner {
         return result
     }
 
-    private func extractAXLabel(from element: AXUIElement) -> String? {
+    private func extractAXLabel(from element: AXUIElement, allowChildren: Bool = true) -> String? {
         let attributes: [CFString] = [
             kAXIdentifierAttribute as CFString,
             kAXDescriptionAttribute as CFString,
@@ -290,10 +306,29 @@ final class MenuBarItemScanner {
                         case "bluetooth": return "Bluetooth"
                         case "battery": return "Battery"
                         case "focus", "focusmodes": return "FocusModes"
+                        case "spotlight": return "Spotlight"
+                        case "siri": return "Siri"
+                        case "nowplaying": return "NowPlaying"
+                        case "screenmirroring": return "ScreenMirroring"
+                        case "airdrop": return "AirDrop"
+                        case "display": return "Display"
                         default: return token
                         }
                     }
                     return cleaned
+                }
+            }
+        }
+        // On macOS 27+, MenuBarAgent wraps system items (Battery, Wi-Fi, Control Center, Clock)
+        // inside an AXGroup/AXHostingView whose first child carries the actual AXIdentifier/AXDescription.
+        if allowChildren {
+            var subChildrenRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &subChildrenRef) == .success,
+               let subChildren = subChildrenRef as? [AXUIElement] {
+                for sub in subChildren {
+                    if let label = extractAXLabel(from: sub, allowChildren: false) {
+                        return label
+                    }
                 }
             }
         }
@@ -309,5 +344,260 @@ final class MenuBarItemScanner {
             }
         }
         return best?.label
+    }
+
+    // MARK: - macOS 27+ AXExtrasMenuBar Fallback
+
+    private struct AXItemRef {
+        let pid: Int32
+        let childIndex: Int
+        let identifier: String?
+        var lastX: Double
+    }
+
+    private static let axRegistryLock = NSLock()
+    private static var axRegistry: [UInt32: AXItemRef] = [:]
+    private static var cachedHiddenAXItems: [(pid: Int32, item: BarItemDescriptor)] = []
+
+    var hasCachedHiddenAXItems: Bool {
+        Self.axRegistryLock.lock()
+        defer { Self.axRegistryLock.unlock() }
+        return !Self.cachedHiddenAXItems.isEmpty
+    }
+
+    private static func registerAXItem(
+        pid: Int32,
+        childIndex: Int,
+        identifier: String?,
+        x: Double
+    ) -> UInt32 {
+        let key = "\(pid)#\(identifier ?? "idx-\(childIndex)")"
+        var hash: UInt32 = 2166136261
+        for byte in key.utf8 {
+            hash ^= UInt32(byte)
+            hash &*= 16777619
+        }
+        var syntheticID = (hash & 0x7FFF_FFFF) | 0x8000_0000
+
+        axRegistryLock.lock()
+        defer { axRegistryLock.unlock() }
+        while let existing = axRegistry[syntheticID],
+              existing.pid != pid || existing.childIndex != childIndex || existing.identifier != identifier {
+            syntheticID = ((syntheticID &+ 1) & 0x7FFF_FFFF) | 0x8000_0000
+        }
+        axRegistry[syntheticID] = AXItemRef(
+            pid: pid,
+            childIndex: childIndex,
+            identifier: identifier,
+            lastX: x
+        )
+        return syntheticID
+    }
+
+    private static func liveAXBounds(for windowID: UInt32) -> CGRect? {
+        guard (windowID & 0x8000_0000) != 0, AXIsProcessTrusted() else { return nil }
+
+        axRegistryLock.lock()
+        let ref = axRegistry[windowID]
+        axRegistryLock.unlock()
+        guard let itemRef = ref else { return nil }
+
+        let appElement = AXUIElementCreateApplication(itemRef.pid)
+        var extrasRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, "AXExtrasMenuBar" as CFString, &extrasRef) == .success,
+              let extrasBar = extrasRef else {
+            return nil
+        }
+
+        var childrenRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(extrasBar as! AXUIElement, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+              let children = childrenRef as? [AXUIElement],
+              !children.isEmpty else {
+            return nil
+        }
+
+        var matchedElement: AXUIElement?
+        if let targetID = itemRef.identifier, !targetID.isEmpty {
+            for child in children {
+                if Self.extractAXRawIdentifier(from: child) == targetID {
+                    matchedElement = child
+                    break
+                }
+            }
+        }
+        if matchedElement == nil, itemRef.childIndex >= 0, itemRef.childIndex < children.count {
+            matchedElement = children[itemRef.childIndex]
+        }
+
+        guard let element = matchedElement, let bounds = axElementBounds(element) else {
+            return nil
+        }
+
+        axRegistryLock.lock()
+        axRegistry[windowID]?.lastX = Double(bounds.origin.x)
+        axRegistryLock.unlock()
+        return bounds
+    }
+
+    private static func axElementBounds(_ element: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posVal = posRef,
+              let sizeVal = sizeRef else {
+            return nil
+        }
+        var pt = CGPoint.zero
+        var sz = CGSize.zero
+        guard AXValueGetValue(posVal as! AXValue, .cgPoint, &pt),
+              AXValueGetValue(sizeVal as! AXValue, .cgSize, &sz) else {
+            return nil
+        }
+        return CGRect(origin: pt, size: sz)
+    }
+
+    private static func extractAXRawIdentifier(from element: AXUIElement) -> String? {
+        var idRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &idRef) == .success,
+           let idStr = idRef as? String, !idStr.isEmpty {
+            return idStr
+        }
+        var subChildrenRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &subChildrenRef) == .success,
+           let subChildren = subChildrenRef as? [AXUIElement] {
+            for sub in subChildren {
+                var subIDRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(sub, kAXIdentifierAttribute as CFString, &subIDRef) == .success,
+                   let subID = subIDRef as? String, !subID.isEmpty {
+                    return subID
+                }
+            }
+        }
+        return nil
+    }
+
+    private func scanItemsViaAX(
+        hiddenDividerX: Double?,
+        alwaysHiddenDividerX: Double?,
+        targetBounds: ScreenScanBounds?,
+        includeSystemItems: Bool,
+        selfPID: Int32,
+        isExpandedLayout: Bool
+    ) -> [BarItemDescriptor] {
+        var results: [BarItemDescriptor] = []
+        var liveEntries: [(pid: Int32, item: BarItemDescriptor)] = []
+
+        for app in NSWorkspace.shared.runningApplications {
+            let pid = app.processIdentifier
+            guard pid != selfPID else { continue }
+
+            let bundleID = app.bundleIdentifier
+            let isSystem = bundleID?.hasPrefix("com.apple.") ?? false
+            if !includeSystemItems && isSystem {
+                continue
+            }
+
+            let appElement = AXUIElementCreateApplication(pid)
+            var extrasRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(appElement, "AXExtrasMenuBar" as CFString, &extrasRef) == .success,
+                  let extrasBar = extrasRef else {
+                continue
+            }
+
+            var childrenRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(extrasBar as! AXUIElement, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+                  let children = childrenRef as? [AXUIElement] else {
+                continue
+            }
+
+            let ownerName = app.localizedName ?? bundleID ?? "App"
+
+            for (index, child) in children.enumerated() {
+                // Skip transient macOS 27 Live Activity pills (e.g. privacy/override transparency indicator).
+                var subroleRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(child, kAXSubroleAttribute as CFString, &subroleRef) == .success,
+                   let subrole = subroleRef as? String, subrole == "AXLiveActivity" {
+                    continue
+                }
+
+                guard let bounds = Self.axElementBounds(child) else { continue }
+
+                if let targetBounds {
+                    guard Self.belongsToScreen(bounds: bounds, screen: targetBounds, hiddenDividerX: hiddenDividerX) else {
+                        continue
+                    }
+                } else {
+                    guard bounds.width > 1, bounds.width <= 260,
+                          bounds.height > 1, bounds.height <= 48,
+                          bounds.origin.y >= 0, bounds.origin.y <= 48 else {
+                        continue
+                    }
+                }
+
+                let rawIdentifier = Self.extractAXRawIdentifier(from: child)
+                if let rawIdentifier,
+                   rawIdentifier.hasPrefix("live-activity-pill-") || rawIdentifier == "menu-bar-overflow-indicator" {
+                    continue
+                }
+
+                let syntheticID = Self.registerAXItem(
+                    pid: pid,
+                    childIndex: index,
+                    identifier: rawIdentifier,
+                    x: Double(bounds.origin.x)
+                )
+                let resolvedTitle = extractAXLabel(from: child)
+                let section = Self.partitionSection(
+                    itemX: Double(bounds.origin.x),
+                    hiddenDividerX: hiddenDividerX,
+                    alwaysHiddenDividerX: alwaysHiddenDividerX
+                )
+
+                let descriptor = BarItemDescriptor(
+                    id: "\(pid)-\(syntheticID)",
+                    ownerName: ownerName,
+                    bundleIdentifier: bundleID,
+                    title: resolvedTitle,
+                    windowID: syntheticID,
+                    frameX: Double(bounds.origin.x),
+                    frameY: Double(bounds.origin.y),
+                    frameWidth: Double(bounds.width),
+                    frameHeight: Double(bounds.height),
+                    section: section,
+                    isSystemItem: isSystem
+                )
+                results.append(descriptor)
+                liveEntries.append((pid: pid, item: descriptor))
+            }
+        }
+
+        // On macOS 26+, MenuBarAgent removes occluded (hidden) items from AXExtrasMenuBar while collapsed.
+        // Cache hidden items whenever dividers are expanded, and merge still-running cached hidden items when collapsed.
+        Self.axRegistryLock.lock()
+        if isExpandedLayout {
+            Self.cachedHiddenAXItems = liveEntries.filter { $0.item.section != .visible }
+        } else {
+            let liveIDs = Set(results.map(\.id))
+            let runningPIDs = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+            let liveHidden = liveEntries.filter { $0.item.section != .visible }
+            if !liveHidden.isEmpty {
+                // Keep live hidden items and retain any cached hidden items that are occluded (not in live results)
+                let occludedCached = Self.cachedHiddenAXItems.filter { entry in
+                    runningPIDs.contains(entry.pid) && !liveIDs.contains(entry.item.id)
+                }
+                Self.cachedHiddenAXItems = liveHidden + occludedCached
+                results.append(contentsOf: occludedCached.map(\.item))
+            } else {
+                let validCached = Self.cachedHiddenAXItems.filter { entry in
+                    runningPIDs.contains(entry.pid) && !liveIDs.contains(entry.item.id)
+                }
+                Self.cachedHiddenAXItems = validCached
+                results.append(contentsOf: validCached.map(\.item))
+            }
+        }
+        Self.axRegistryLock.unlock()
+
+        return results.sorted { $0.frameX < $1.frameX }
     }
 }

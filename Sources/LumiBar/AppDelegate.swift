@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuBarController: MenuBarController?
     private var settingsWindow: SettingsWindow?
+    private var needsAXCacheRefresh = false
+    private var lastExpandedAXScanDate: Date = .distantPast
+    private var appLaunchObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if terminateIfDuplicateInstance() {
@@ -37,13 +40,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.menuBarController = controller
 
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 {
+            appLaunchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didLaunchApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.needsAXCacheRefresh = true
+            }
+        }
+
         wireCallbacks(controller: controller)
         registerHotkeys()
+    }
+
+    deinit {
+        if let appLaunchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appLaunchObserver)
+        }
     }
 
     private func wireCallbacks(controller: MenuBarController) {
         controller.onPhaseChanged = { [weak self] phase in
             self?.handlePhaseChange(phase)
+        }
+
+        controller.onBeforeInitialCollapse = { [weak self] in
+            guard let self else { return }
+            let dividers = controller.dividerPositionsOnScreen()
+            _ = self.scanner.scanItems(
+                hiddenDividerX: dividers.hiddenX,
+                alwaysHiddenDividerX: dividers.alwaysHiddenX,
+                screen: controller.activeScreen(),
+                isExpandedLayout: true
+            )
+            self.needsAXCacheRefresh = false
+            self.lastExpandedAXScanDate = Date()
         }
 
         controller.floatingBarFrameProvider = { [weak self] in
@@ -148,31 +180,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func scanItemsRefreshingIfNeeded(
+        forceReveal: Bool,
+        completion: @escaping ([BarItemDescriptor]) -> Void
+    ) {
+        guard let controller = menuBarController else {
+            completion([])
+            return
+        }
+        let screen = controller.activeScreen()
+        let isMacOS26Plus = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+        let recentlyScanned = Date().timeIntervalSince(lastExpandedAXScanDate) < 0.8 && !needsAXCacheRefresh
+        let shouldBriefReveal = isMacOS26Plus
+            && permissionManager.isAccessibilityGranted()
+            && !controller.isHiddenDividerExpanded
+            && ((forceReveal && !recentlyScanned) || needsAXCacheRefresh || !scanner.hasCachedHiddenAXItems)
+
+        if shouldBriefReveal {
+            controller.temporarilyReveal(section: .alwaysHidden)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                guard let self else {
+                    completion([])
+                    return
+                }
+                controller.recordExpandedDividerPositions()
+                let dividers = controller.dividerPositionsOnScreen()
+                let items = self.scanner.scanItems(
+                    hiddenDividerX: dividers.hiddenX,
+                    alwaysHiddenDividerX: dividers.alwaysHiddenX,
+                    screen: screen,
+                    isExpandedLayout: true
+                )
+                self.needsAXCacheRefresh = false
+                self.lastExpandedAXScanDate = Date()
+                controller.syncDividerWidths()
+                completion(items)
+            }
+        } else {
+            let expanded = controller.isHiddenDividerExpanded
+            let dividers = controller.dividerPositionsOnScreen()
+            let items = scanner.scanItems(
+                hiddenDividerX: dividers.hiddenX,
+                alwaysHiddenDividerX: dividers.alwaysHiddenX,
+                screen: screen,
+                isExpandedLayout: expanded
+            )
+            if expanded {
+                needsAXCacheRefresh = false
+                lastExpandedAXScanDate = Date()
+            }
+            completion(items)
+        }
+    }
+
     private func presentFloatingBar() {
         guard let controller = menuBarController else { return }
-        let dividers = controller.dividerPositionsOnScreen()
         let screen = controller.activeScreen()
-        let allItems = scanner.scanItems(
-            hiddenDividerX: dividers.hiddenX,
-            alwaysHiddenDividerX: dividers.alwaysHiddenX,
-            screen: screen
-        )
-        let hiddenItems = allItems.filter { $0.section == .hidden }
         let anchorRect = controller.mainControlButtonFrameOnScreen()
         let language = settingsStore.load().language
         let canCapture = permissionManager.isScreenRecordingGranted()
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let icons = canCapture ? await self.capturer.captureIcons(for: hiddenItems) : [:]
-            guard self.engine.state.phase == .expandedFloatingBar else { return }
-            self.floatingBarPanel.show(
-                items: hiddenItems,
-                icons: icons,
-                screen: screen,
-                anchorRect: anchorRect,
-                language: language
-            )
+        scanItemsRefreshingIfNeeded(forceReveal: false) { [weak self] allItems in
+            guard let self, self.engine.state.phase == .expandedFloatingBar else { return }
+            let hiddenItems = allItems.filter { $0.section == .hidden }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let icons = canCapture ? await self.capturer.captureIcons(for: hiddenItems) : [:]
+                guard self.engine.state.phase == .expandedFloatingBar else { return }
+                self.floatingBarPanel.show(
+                    items: hiddenItems,
+                    icons: icons,
+                    screen: screen,
+                    anchorRect: anchorRect,
+                    language: language
+                )
+            }
         }
     }
 
@@ -183,20 +265,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         engine.openSearch()
-        let dividers = controller.dividerPositionsOnScreen()
         let screen = controller.activeScreen()
-        let allItems = scanner.scanItems(
-            hiddenDividerX: dividers.hiddenX,
-            alwaysHiddenDividerX: dividers.alwaysHiddenX,
-            screen: screen
-        )
         let language = settingsStore.load().language
         let canCapture = permissionManager.isScreenRecordingGranted()
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let icons = canCapture ? await self.capturer.captureIcons(for: allItems) : [:]
-            self.searchPalette.show(items: allItems, icons: icons, language: language, screen: screen)
+        scanItemsRefreshingIfNeeded(forceReveal: false) { [weak self] allItems in
+            guard let self, self.engine.state.isSearchOpen else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.engine.state.isSearchOpen else { return }
+                let icons = canCapture ? await self.capturer.captureIcons(for: allItems) : [:]
+                self.searchPalette.show(items: allItems, icons: icons, language: language, screen: screen)
+            }
         }
     }
 
@@ -230,20 +309,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.menuBarController?.toggleArrangeMode()
             }
             window.onRequestMenuBarItems = { [weak self] completion in
-                guard let self, let controller = self.menuBarController else {
+                guard let self else {
                     completion([], [:])
                     return
                 }
-                let dividers = controller.dividerPositionsOnScreen()
-                let items = self.scanner.scanItems(
-                    hiddenDividerX: dividers.hiddenX,
-                    alwaysHiddenDividerX: dividers.alwaysHiddenX,
-                    screen: controller.activeScreen()
-                )
-                let canCapture = self.permissionManager.isScreenRecordingGranted()
-                Task { @MainActor in
-                    let icons = canCapture ? await self.capturer.captureIcons(for: items) : [:]
-                    completion(items, icons)
+                self.scanItemsRefreshingIfNeeded(forceReveal: true) { [weak self] items in
+                    guard let self else {
+                        completion([], [:])
+                        return
+                    }
+                    let canCapture = self.permissionManager.isScreenRecordingGranted()
+                    Task { @MainActor in
+                        let icons = canCapture ? await self.capturer.captureIcons(for: items) : [:]
+                        completion(items, icons)
+                    }
                 }
             }
             window.onMoveMenuBarItem = { [weak self] item, targetSection, completion in
@@ -308,6 +387,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 screenFrame: controller.activeScreen()?.frame
             ) { success in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    controller.recordExpandedDividerPositions()
+                    let updatedDividers = controller.dividerPositionsOnScreen()
+                    _ = self.scanner.scanItems(
+                        hiddenDividerX: updatedDividers.hiddenX,
+                        alwaysHiddenDividerX: updatedDividers.alwaysHiddenX,
+                        screen: controller.activeScreen(),
+                        isExpandedLayout: true
+                    )
+                    self.needsAXCacheRefresh = false
+                    self.lastExpandedAXScanDate = Date()
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         completion(success)
@@ -349,6 +438,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 screenFrame: controller.activeScreen()?.frame
             ) { success in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    controller.recordExpandedDividerPositions()
+                    let updatedDividers = controller.dividerPositionsOnScreen()
+                    _ = self.scanner.scanItems(
+                        hiddenDividerX: updatedDividers.hiddenX,
+                        alwaysHiddenDividerX: updatedDividers.alwaysHiddenX,
+                        screen: controller.activeScreen(),
+                        isExpandedLayout: true
+                    )
+                    self.needsAXCacheRefresh = false
+                    self.lastExpandedAXScanDate = Date()
                     controller.collapse()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         if !success {

@@ -185,26 +185,28 @@ final class MenuBarLayoutMover {
         let steps = max(14, min(28, Int(abs(targetX - startX) / 20.0)))
 
         DispatchQueue.global(qos: .userInteractive).async {
-            let source = CGEventSource(stateID: .hidSystemState)
+            let source = CGEventSource(stateID: .combinedSessionState) ?? CGEventSource(stateID: .hidSystemState)
 
-            // 1. Move cursor onto the target menu bar icon
-            CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: startPoint, mouseButton: .left)?
-                .post(tap: .cghidEventTap)
-            usleep(20_000)
-
-            // 2. Press physical Command modifier
+            // 1. Press physical Command modifier first so MenuBarAgent sees it before cursor arrives
             if let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: Self.commandKeyCode, keyDown: true) {
                 cmdDown.flags = .maskCommand
                 cmdDown.post(tap: .cghidEventTap)
             }
-            usleep(25_000)
+            usleep(45_000)
+
+            // 2. Move cursor onto the target menu bar icon with Command held
+            if let move = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: startPoint, mouseButton: .left) {
+                move.flags = .maskCommand
+                move.post(tap: .cghidEventTap)
+            }
+            usleep(30_000)
 
             // 3. Mouse down with Command held
             if let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: startPoint, mouseButton: .left) {
                 down.flags = .maskCommand
                 down.post(tap: .cghidEventTap)
             }
-            usleep(35_000)
+            usleep(55_000)
 
             // 4. Smooth incremental drag steps so macOS menu bar reorder recognizer engages
             for step in 1...steps {
@@ -215,17 +217,17 @@ final class MenuBarLayoutMover {
                     drag.flags = .maskCommand
                     drag.post(tap: .cghidEventTap)
                 }
-                usleep(12_000)
+                usleep(14_000)
             }
 
-            usleep(25_000)
+            usleep(40_000)
 
             // 5. Drop icon and release Command
             if let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: endPoint, mouseButton: .left) {
                 up.flags = .maskCommand
                 up.post(tap: .cghidEventTap)
             }
-            usleep(20_000)
+            usleep(30_000)
 
             if let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: Self.commandKeyCode, keyDown: false) {
                 cmdUp.post(tap: .cghidEventTap)

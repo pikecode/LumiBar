@@ -18,11 +18,18 @@ final class MenuBarController: NSObject {
     private var hoverDwellWorkItem: DispatchWorkItem?
     private var autoCollapseTimer: Timer?
     private var screenObserver: NSObjectProtocol?
+    private var lastExpandedHiddenX: Double?
+    private var lastExpandedAlwaysHiddenX: Double?
 
     var onPhaseChanged: ((BarPhase) -> Void)?
     var onOpenSearchRequested: (() -> Void)?
     var onOpenSettingsRequested: (() -> Void)?
+    var onBeforeInitialCollapse: (() -> Void)?
     var floatingBarFrameProvider: (() -> NSRect?)?
+
+    var isHiddenDividerExpanded: Bool {
+        hiddenDividerItem.length <= CGFloat(BarLayoutEngine.expandedDividerLength + 10.0)
+    }
 
     override init() {
         fatalError("Use init(engine:permissionManager:settingsProvider:)")
@@ -31,6 +38,45 @@ final class MenuBarController: NSObject {
     private static let mainAutosaveName = "com.pikecode.LumiBar.main"
     private static let hiddenAutosaveName = "com.pikecode.LumiBar.hiddenDivider"
     private static let alwaysHiddenAutosaveName = "com.pikecode.LumiBar.alwaysHiddenDivider"
+
+    /// On macOS 26+ (MenuBarAgent), status items wider than ~50% of screen width are dropped from layout
+    /// instead of pushing left-side items off-screen. Cap collapsed divider length to 45% of screen width.
+    static func effectiveDividerLength(
+        requested: Double,
+        screenWidth: Double?,
+        osMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    ) -> CGFloat {
+        guard osMajorVersion >= 26, requested >= BarLayoutEngine.collapsedDividerLength else {
+            return CGFloat(requested)
+        }
+        let width = screenWidth ?? 1440.0
+        return CGFloat(max(240.0, floor(width * 0.45)))
+    }
+
+    /// Resolves the logical divider boundary X-coordinate used for section partitioning.
+    /// On macOS 26+, collapsing a divider keeps hidden items at their cached pre-collapse AX X-coordinates
+    /// while the divider's own window frame shifts left or off-screen, so we use the expanded boundary.
+    static func resolvedDividerX(
+        windowFrame: NSRect?,
+        isCollapsed: Bool,
+        lastExpandedX: Double?,
+        mainControlMinX: Double?,
+        osMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    ) -> Double? {
+        if !isCollapsed, let frame = windowFrame, frame.origin.y >= 0 {
+            return Double(frame.minX)
+        }
+        if osMajorVersion >= 26 {
+            if let mainX = mainControlMinX {
+                if let expandedX = lastExpandedX, expandedX < mainX - 42.0 {
+                    return expandedX
+                }
+                return mainX
+            }
+            return lastExpandedX
+        }
+        return windowFrame.map { Double($0.minX) }
+    }
 
     /// Pure helper aligning saved `NSStatusItem Preferred Position` values (distance from right screen edge)
     /// so `hiddenDivider` (`|`) always stays immediately to the left of `mainControl` (`<`) with no apps wedged between them.
@@ -80,8 +126,10 @@ final class MenuBarController: NSObject {
 
         // Allow macOS to lay out the three items right-to-left before collapsing dividers,
         // so mainControlItem is guaranteed to remain visible on the right.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.ensureMainControlIsRightmost()
+            self?.recordExpandedDividerPositions()
+            self?.onBeforeInitialCollapse?()
             self?.applyCurrentEngineState()
         }
     }
@@ -158,14 +206,37 @@ final class MenuBarController: NSObject {
         }
     }
 
+    func recordExpandedDividerPositions() {
+        let expandedThreshold = CGFloat(BarLayoutEngine.expandedDividerLength + 10.0)
+        if hiddenDividerItem.length <= expandedThreshold,
+           let frame = hiddenDividerItem.button?.window?.frame,
+           frame.origin.y >= 0 {
+            lastExpandedHiddenX = Double(frame.minX)
+        }
+        if alwaysHiddenDividerItem.isVisible,
+           alwaysHiddenDividerItem.length <= expandedThreshold,
+           let frame = alwaysHiddenDividerItem.button?.window?.frame,
+           frame.origin.y >= 0 {
+            lastExpandedAlwaysHiddenX = Double(frame.minX)
+        }
+    }
+
     func syncDividerWidths() {
+        recordExpandedDividerPositions()
         let settings = settingsProvider()
         let widths = engine.dividerWidths
-        hiddenDividerItem.length = CGFloat(widths.hiddenDividerLength)
+        let screenWidth = activeScreen().map { Double($0.frame.width) }
+        hiddenDividerItem.length = Self.effectiveDividerLength(
+            requested: widths.hiddenDividerLength,
+            screenWidth: screenWidth
+        )
 
         if settings.alwaysHiddenEnabled {
             alwaysHiddenDividerItem.isVisible = true
-            alwaysHiddenDividerItem.length = CGFloat(widths.alwaysHiddenDividerLength)
+            alwaysHiddenDividerItem.length = Self.effectiveDividerLength(
+                requested: widths.alwaysHiddenDividerLength,
+                screenWidth: screenWidth
+            )
         } else {
             // Keep alwaysHiddenDivider disabled by default so icons left of hiddenDivider
             // are in `.hidden` (immediately revealed on left-click) instead of trapped in `.alwaysHidden`.
@@ -198,10 +269,29 @@ final class MenuBarController: NSObject {
 
     /// Returns `minX` of active dividers in screen coordinates.
     func dividerPositionsOnScreen() -> (hiddenX: Double?, alwaysHiddenX: Double?) {
-        let hiddenX = hiddenDividerItem.button?.window.map { Double($0.frame.minX) }
-        let alwaysX = alwaysHiddenDividerItem.isVisible
-            ? alwaysHiddenDividerItem.button?.window.map { Double($0.frame.minX) }
-            : nil
+        recordExpandedDividerPositions()
+        let expandedThreshold = CGFloat(BarLayoutEngine.expandedDividerLength + 10.0)
+        let mainMinX = mainControlItem.button?.window.flatMap { window -> Double? in
+            window.frame.origin.y >= 0 ? Double(window.frame.minX) : nil
+        }
+
+        let hiddenX = Self.resolvedDividerX(
+            windowFrame: hiddenDividerItem.button?.window?.frame,
+            isCollapsed: hiddenDividerItem.length > expandedThreshold,
+            lastExpandedX: lastExpandedHiddenX,
+            mainControlMinX: mainMinX
+        )
+        let alwaysX: Double?
+        if alwaysHiddenDividerItem.isVisible {
+            alwaysX = Self.resolvedDividerX(
+                windowFrame: alwaysHiddenDividerItem.button?.window?.frame,
+                isCollapsed: alwaysHiddenDividerItem.length > expandedThreshold,
+                lastExpandedX: lastExpandedAlwaysHiddenX,
+                mainControlMinX: nil
+            )
+        } else {
+            alwaysX = nil
+        }
         return (hiddenX, alwaysX)
     }
 

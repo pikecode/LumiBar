@@ -208,4 +208,90 @@ final class FloatingBarTests: XCTestCase {
         XCTAssertEqual(inverted?.main, 300)
         XCTAssertEqual(inverted?.hidden, 301)
     }
+
+    func testMacOS26CollapsedDividerLengthAndResolvedBoundary() {
+        // Legacy macOS 15 preserves full 10_000px collapsed divider width
+        XCTAssertEqual(
+            MenuBarController.effectiveDividerLength(
+                requested: BarLayoutEngine.collapsedDividerLength,
+                screenWidth: 1710,
+                osMajorVersion: 15
+            ),
+            CGFloat(BarLayoutEngine.collapsedDividerLength)
+        )
+
+        // macOS 26/27 caps collapsed divider to 45% of screen width so MenuBarAgent does not drop it
+        XCTAssertEqual(
+            MenuBarController.effectiveDividerLength(
+                requested: BarLayoutEngine.collapsedDividerLength,
+                screenWidth: 1710,
+                osMajorVersion: 27
+            ),
+            769
+        )
+        // Expanded divider length is untouched on macOS 27
+        XCTAssertEqual(
+            MenuBarController.effectiveDividerLength(
+                requested: BarLayoutEngine.expandedDividerLength,
+                screenWidth: 1710,
+                osMajorVersion: 27
+            ),
+            CGFloat(BarLayoutEngine.expandedDividerLength)
+        )
+
+        // Collapsed on macOS 27: window frame minX drops to 612 or 0, but logical boundary stays at mainControlMinX (1393)
+        let boundary = MenuBarController.resolvedDividerX(
+            windowFrame: NSRect(x: 612, y: 1074, width: 785, height: 38),
+            isCollapsed: true,
+            lastExpandedX: 1363,
+            mainControlMinX: 1393,
+            osMajorVersion: 27
+        )
+        XCTAssertEqual(boundary, 1393)
+
+        // Collapsed on macOS 15: keeps legacy negative window frame minX
+        let legacyBoundary = MenuBarController.resolvedDividerX(
+            windowFrame: NSRect(x: -8600, y: 1074, width: 10000, height: 24),
+            isCollapsed: true,
+            lastExpandedX: 1363,
+            mainControlMinX: 1393,
+            osMajorVersion: 15
+        )
+        XCTAssertEqual(legacyBoundary, -8600)
+
+        // macOS 27 MenuBarAgent items normalize display names, SF symbols, and system-locked state
+        let battery = BarItemDescriptor(
+            id: "mba-1",
+            ownerName: "MenuBarAgent",
+            bundleIdentifier: "com.apple.MenuBarAgent",
+            title: "Battery",
+            windowID: 0x8000_0001,
+            frameX: 1435,
+            frameY: 0,
+            frameWidth: 26,
+            frameHeight: 38,
+            section: .visible,
+            isSystemItem: true
+        )
+        XCTAssertEqual(battery.displayName(language: .zhHans), "电池")
+        XCTAssertEqual(battery.systemSymbolName, "battery.100")
+        XCTAssertFalse(battery.isSystemLocked)
+
+        let clock = BarItemDescriptor(
+            id: "mba-2",
+            ownerName: "MenuBarAgent",
+            bundleIdentifier: "com.apple.MenuBarAgent",
+            title: "Clock",
+            windowID: 0x8000_0002,
+            frameX: 1557,
+            frameY: 0,
+            frameWidth: 133,
+            frameHeight: 38,
+            section: .visible,
+            isSystemItem: true
+        )
+        XCTAssertEqual(clock.displayName(language: .zhHans), "时钟")
+        XCTAssertEqual(clock.systemSymbolName, "clock.fill")
+        XCTAssertTrue(clock.isSystemLocked)
+    }
 }

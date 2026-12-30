@@ -111,9 +111,13 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         self.isSystemItem = isSystemItem
     }
 
+    private var isControlCenterHost: Bool {
+        bundleIdentifier == "com.apple.controlcenter" || bundleIdentifier == "com.apple.MenuBarAgent"
+    }
+
     /// True for macOS-locked rightmost items (Control Center `BentoBox` and `Clock`) that macOS forbids moving.
     public var isSystemLocked: Bool {
-        guard bundleIdentifier == "com.apple.controlcenter" else { return false }
+        guard isControlCenterHost else { return false }
         let rawTitle = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         switch rawTitle {
         case "BentoBox", "Clock", "Control Center", "控制中心", "时钟":
@@ -134,7 +138,7 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         if bundleIdentifier == "com.apple.TextInputMenuAgent" || ownerName == "TextInputMenuAgent" {
             return L10n.text(zh: "输入法", en: "Input Source", language: language)
         }
-        if bundleIdentifier == "com.apple.controlcenter", let cleanedTitle {
+        if isControlCenterHost, let cleanedTitle {
             switch cleanedTitle {
             case "BentoBox", "Control Center", "控制中心":
                 return L10n.text(zh: "控制中心", en: "Control Center", language: language)
@@ -179,7 +183,7 @@ public struct BarItemDescriptor: Codable, Equatable, Sendable, Identifiable {
         if bundleIdentifier == "com.apple.TextInputMenuAgent" || ownerName == "TextInputMenuAgent" {
             return "character.textbox"
         }
-        if bundleIdentifier == "com.apple.controlcenter", let raw = Self.meaningfulTitle(title) {
+        if isControlCenterHost, let raw = Self.meaningfulTitle(title) {
             switch raw {
             case "BentoBox", "Control Center", "控制中心": return "switch.2"
             case "Clock", "时钟": return "clock.fill"

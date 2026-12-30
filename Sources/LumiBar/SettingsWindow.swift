@@ -1193,6 +1193,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 }
                 self.reloadFromState()
                 self.refreshDiscoveredItems()
+                if self.isVisible {
+                    NSApp.activate(ignoringOtherApps: true)
+                    self.makeKeyAndOrderFront(nil)
+                }
             }
         }
     }
@@ -1222,6 +1226,10 @@ final class SettingsWindow: NSWindow, NSTableViewDataSource, NSTableViewDelegate
                 self.isMovingItem = false
                 self.reloadFromState()
                 self.refreshDiscoveredItems()
+                if self.isVisible {
+                    NSApp.activate(ignoringOtherApps: true)
+                    self.makeKeyAndOrderFront(nil)
+                }
             }
         }
     }
