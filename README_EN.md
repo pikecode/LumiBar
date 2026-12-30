@@ -45,7 +45,11 @@ A free, open-source (MIT), 100% offline native macOS menu bar icon manager and n
 brew tap pikecode/tap
 brew trust pikecode/tap
 brew install --cask --no-quarantine pikecode/tap/lumibar
+
+# Upgrade
+brew upgrade --cask --no-quarantine pikecode/tap/lumibar
 ```
+> Note: `--no-quarantine` skips macOS Gatekeeper quarantine for this free, ad-hoc signed open-source build.
 
 ### Option 2: Download Release DMG
 Download `LumiBar-<version>-universal.dmg` from [GitHub Releases](https://github.com/pikecode/LumiBar/releases) and drag `LumiBar.app` into `/Applications`.

@@ -45,7 +45,11 @@
 brew tap pikecode/tap
 brew trust pikecode/tap
 brew install --cask --no-quarantine pikecode/tap/lumibar
+
+# 升级
+brew upgrade --cask --no-quarantine pikecode/tap/lumibar
 ```
+> 说明：免费开源版使用本地 ad-hoc 签名，附带 `--no-quarantine` 可跳过 macOS 隔离拦截提示。
 
 ### 方式二：下载 Release DMG
 前往 [GitHub Releases](https://github.com/pikecode/LumiBar/releases) 下载 `LumiBar-<version>-universal.dmg`，将 `LumiBar.app` 拖入「应用程序」即可。
