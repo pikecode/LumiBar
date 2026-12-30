@@ -379,4 +379,13 @@ final class FloatingBarTests: XCTestCase {
         XCTAssertEqual(dotSummary.totalNumericCount, 0)
         XCTAssertEqual(dotSummary.menuBarBadgeText, "•")
     }
+
+    func testCustomMenuBarTemplateIconGeneration() {
+        let collapsed = MenuBarController.makeMenuBarIcon(isExpanded: false)
+        let expanded = MenuBarController.makeMenuBarIcon(isExpanded: true)
+        XCTAssertTrue(collapsed.isTemplate)
+        XCTAssertTrue(expanded.isTemplate)
+        XCTAssertEqual(collapsed.size, NSSize(width: 21, height: 16))
+        XCTAssertEqual(expanded.size, NSSize(width: 21, height: 16))
+    }
 }

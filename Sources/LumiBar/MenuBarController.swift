@@ -507,20 +507,70 @@ final class MenuBarController: NSObject {
         updateMainIcon()
     }
 
+    /// Renders LumiBar's custom vector template menu bar icon (a sleek capsule pill with three status dots
+    /// matching LumiBar's app icon: outlined when collapsed, filled with knocked-out dots when expanded).
+    static func makeMenuBarIcon(isExpanded: Bool) -> NSImage {
+        let canvasSize = NSSize(width: 21, height: 16)
+        let image = NSImage(size: canvasSize, flipped: false) { rect in
+            let pillWidth: CGFloat = 18.0
+            let pillHeight: CGFloat = 11.0
+            let pillRect = NSRect(
+                x: (rect.width - pillWidth) / 2.0,
+                y: (rect.height - pillHeight) / 2.0,
+                width: pillWidth,
+                height: pillHeight
+            )
+            let pillPath = NSBezierPath(
+                roundedRect: pillRect,
+                xRadius: pillHeight / 2.0,
+                yRadius: pillHeight / 2.0
+            )
+
+            let dotDiameter: CGFloat = 2.2
+            let dotSpacing: CGFloat = 4.3
+            let dotRects: [NSRect] = (-1...1).map { idx in
+                let cx = pillRect.midX + CGFloat(idx) * dotSpacing
+                let cy = pillRect.midY
+                return NSRect(
+                    x: cx - dotDiameter / 2.0,
+                    y: cy - dotDiameter / 2.0,
+                    width: dotDiameter,
+                    height: dotDiameter
+                )
+            }
+
+            if isExpanded {
+                // Solid capsule with punched-out dots (using even-odd winding rule for crisp vector transparency)
+                let combined = NSBezierPath()
+                combined.append(pillPath)
+                for dotRect in dotRects {
+                    combined.append(NSBezierPath(ovalIn: dotRect))
+                }
+                combined.windingRule = .evenOdd
+                NSColor.black.setFill()
+                combined.fill()
+            } else {
+                // Crisp outlined capsule with three solid status dots inside
+                NSColor.black.setStroke()
+                pillPath.lineWidth = 1.35
+                pillPath.stroke()
+
+                NSColor.black.setFill()
+                for dotRect in dotRects {
+                    NSBezierPath(ovalIn: dotRect).fill()
+                }
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "LumiBar"
+        return image
+    }
+
     private func updateMainIcon() {
         guard let button = mainControlItem.button else { return }
-        let symbolName: String
-        switch engine.state.phase {
-        case .collapsed:
-            symbolName = "chevron.left.circle"
-        case .expandedInline, .expandedFloatingBar, .expandedAlwaysHidden:
-            symbolName = "chevron.right.circle.fill"
-        }
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "LumiBar")?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
-        button.image = image
+        let isExpanded = engine.state.phase != .collapsed
+        button.image = Self.makeMenuBarIcon(isExpanded: isExpanded)
 
         if let badge = notificationBadgeText, !badge.isEmpty {
             notificationDotView.isHidden = false
